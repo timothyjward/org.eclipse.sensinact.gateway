@@ -712,17 +712,19 @@ public class SensiNactSessionImpl implements SensiNactSession {
         // We check validity here as we don't use the blocking safeExecute
         checkWithException();
         // One pass in the twin: the value of a resource is withheld there, with the READ answer kept from the test
-        // of its visibility
+        // of its visibility. A level granted on a whole model spares the questions on its targets.
+        final ModelGrants grants = new ModelGrants();
         final ReadMemo memo = new ReadMemo();
-        final Predicate<ResourceSnapshot> resource = r -> visibleAndRead(r, memo);
+        final Predicate<ResourceSnapshot> resource = r -> visibleAndRead(r, memo, grants);
         final Predicate<ResourceSnapshot> values = r -> r == memo.last ? memo.read
-                : canReadValue(r.getService().getProvider(), r.getService(), r);
+                : canReadValue(r.getService().getProvider(), r.getService(), r, grants);
 
         Promise<List<ProviderSnapshot>> snapshots;
         if (filter == null) {
             snapshots = thread.execute(getCommand((m) -> safeProviderSnapshots(m, m.filteredSnapshot(null,
-                    ps -> authorizeProvider(m, ps, false), ss -> authorizeService(m, ss), resource, snapshotOptions,
-                    values)), Function.identity(), null));
+                    ps -> grants.has(DESCRIBE, ps) || authorizeProvider(m, ps, false),
+                    ss -> grants.has(DESCRIBE, ss.getProvider()) || authorizeService(m, ss), resource,
+                    snapshotOptions, values)), Function.identity(), null));
             if(waitForGateway) {
                 safeGetValue(snapshots);
             }
@@ -733,8 +735,10 @@ public class SensiNactSessionImpl implements SensiNactSession {
             Predicate<ResourceSnapshot> rf = filter.getResourceFilter();
             snapshots = thread.execute(getCommand((m) -> {
                 // The authorizer is given the twin objects, which have the descendants: the snapshots have none yet
-                Predicate<ProviderSnapshot> provider = ps -> authorizeProvider(m, ps, location != null);
-                Predicate<ServiceSnapshot> service = ss -> authorizeService(m, ss);
+                Predicate<ProviderSnapshot> provider = ps -> (grants.has(DESCRIBE, ps)
+                        && (location == null || grants.has(READ, ps))) || authorizeProvider(m, ps, location != null);
+                Predicate<ServiceSnapshot> service = ss -> grants.has(DESCRIBE, ss.getProvider())
+                        || authorizeService(m, ss);
                 // An item is returned only if both the filter and the authorization accept it, whatever the
                 // filter reads: testing the filter first spares the authorization of the items it drops
                 return safeProviderSnapshots(m, m.filteredSnapshot(location, pf == null ? provider : pf.and(provider),
@@ -905,7 +909,40 @@ public class SensiNactSessionImpl implements SensiNactSession {
     }
 
     private List<ProviderSnapshot> withholdUnreadValues(List<ProviderSnapshot> snapshots) {
-        return snapshots.stream().map(this::withholdUnreadValues).toList();
+        return withholdUnreadValues(snapshots, null);
+    }
+
+    private List<ProviderSnapshot> withholdUnreadValues(List<ProviderSnapshot> snapshots, ModelGrants grants) {
+        return snapshots.stream().map(ps -> withholdUnreadValues(ps, grants)).toList();
+    }
+
+    /**
+     * The answers of {@link Authorizer#hasModelPermission} for one request: the items of a request share a few
+     * models, and most items in a row share the same one
+     */
+    private final class ModelGrants {
+        private final Map<String, boolean[]> answers = new HashMap<>();
+        private String lastUri;
+        private String lastModel;
+        private boolean[] last;
+
+        /**
+         * @param level DESCRIBE or READ
+         * @param ps    the provider of the item
+         * @return whether the level is granted on all the model of the provider
+         */
+        boolean has(PermissionLevel level, CommonProviderSnapshot ps) {
+            final String uri = ps.getModelPackageUri();
+            final String model = ps.getModelName();
+            if (last == null || !Objects.equals(model, lastModel) || !Objects.equals(uri, lastUri)) {
+                last = answers.computeIfAbsent(uri + ' ' + model,
+                        k -> new boolean[] { authorizer.hasModelPermission(DESCRIBE, uri, model),
+                                authorizer.hasModelPermission(READ, uri, model) });
+                lastUri = uri;
+                lastModel = model;
+            }
+            return level == READ ? last[1] : last[0];
+        }
     }
 
     /**
@@ -914,6 +951,16 @@ public class SensiNactSessionImpl implements SensiNactSession {
      * @return an immutable snapshot, the given one when it already is and the caller can read all its values
      */
     private ProviderSnapshot withholdUnreadValues(ProviderSnapshot ps) {
+        return withholdUnreadValues(ps, null);
+    }
+
+    /**
+     * Replaces each resource that the caller cannot read by a copy with no value
+     *
+     * @param grants the model permissions of the request, or <code>null</code>
+     * @return an immutable snapshot, the given one when it already is and the caller can read all its values
+     */
+    private ProviderSnapshot withholdUnreadValues(ProviderSnapshot ps, ModelGrants grants) {
         // One authorizer call per resource, in a single pass. Only lists of references are built here: the
         // constructors of the immutable snapshots copy their children, so they are called only if a value is hidden
         boolean anyHidden = false;
@@ -921,7 +968,7 @@ public class SensiNactSessionImpl implements SensiNactSession {
         for (ServiceSnapshot ss : ps.getServices()) {
             final List<ResourceSnapshot> resources = new ArrayList<>();
             for (ResourceSnapshot rs : ss.getResources()) {
-                if (canReadValue(ps, ss, rs)) {
+                if (canReadValue(ps, ss, rs, grants)) {
                     resources.add(rs);
                 } else {
                     anyHidden = true;
@@ -948,8 +995,18 @@ public class SensiNactSessionImpl implements SensiNactSession {
 
     /** By names, like {@link #authorizeResource}: a snapshot has no twin object. Actions have no value. */
     private boolean canReadValue(ProviderSnapshot ps, ServiceSnapshot ss, ResourceSnapshot rs) {
-        return rs.getResourceType() == ResourceType.ACTION || canReadValue(ps.getModelPackageUri(),
-                ps.getModelName(), ps.getName(), ss.getName(), rs.getName());
+        return canReadValue(ps, ss, rs, null);
+    }
+
+    private boolean canReadValue(ProviderSnapshot ps, ServiceSnapshot ss, ResourceSnapshot rs, ModelGrants grants) {
+        if (rs.getResourceType() == ResourceType.ACTION) {
+            return true;
+        }
+        if (grants != null && grants.has(READ, ps)) {
+            // The pre-authorizer still has the first word
+            return preAuthorizer.preAuthResource(READ, ps.getName(), ss.getName(), rs.getName()) != DENY;
+        }
+        return canReadValue(ps.getModelPackageUri(), ps.getModelName(), ps.getName(), ss.getName(), rs.getName());
     }
 
     /**
@@ -971,14 +1028,14 @@ public class SensiNactSessionImpl implements SensiNactSession {
      * Whether the resource is visible, and for a visible one whether its value can be read: the READ answer is kept
      * for the value filter, which the twin asks right after
      */
-    private boolean visibleAndRead(ResourceSnapshot sr, ReadMemo memo) {
+    private boolean visibleAndRead(ResourceSnapshot sr, ReadMemo memo, ModelGrants grants) {
         memo.last = sr;
-        if (!authorizeResource(sr)) {
+        final ServiceSnapshot ss = sr.getService();
+        if (!grants.has(DESCRIBE, ss.getProvider()) && !authorizeResource(sr)) {
             memo.read = false;
             return false;
         }
-        final ServiceSnapshot ss = sr.getService();
-        memo.read = canReadValue(ss.getProvider(), ss, sr);
+        memo.read = canReadValue(ss.getProvider(), ss, sr, grants);
         return true;
     }
 
