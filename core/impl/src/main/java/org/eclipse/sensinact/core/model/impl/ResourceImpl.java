@@ -13,8 +13,10 @@
 package org.eclipse.sensinact.core.model.impl;
 
 import java.util.AbstractMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -82,7 +84,26 @@ public class ResourceImpl extends CommandScopedImpl implements Resource {
         return findResourceType(feature);
     }
 
+    /**
+     * The type of each attribute, read once from its metadata: it is set when the resource is created and a snapshot
+     * asks for it for every resource. The keys are weak, so that the attributes of a removed model go
+     */
+    private static final Map<EAttribute, ResourceType> ATTRIBUTE_TYPES = Collections
+            .synchronizedMap(new WeakHashMap<>());
+
     public static ResourceType findResourceType(ETypedElement feature) {
+        if (feature instanceof EAttribute attribute) {
+            ResourceType type = ATTRIBUTE_TYPES.get(attribute);
+            if (type == null) {
+                type = readResourceType(attribute);
+                ATTRIBUTE_TYPES.put(attribute, type);
+            }
+            return type;
+        }
+        return readResourceType(feature);
+    }
+
+    private static ResourceType readResourceType(ETypedElement feature) {
         // Check the metadata, Sensor if no info
         if (feature instanceof EOperation) {
             return ResourceType.ACTION;
