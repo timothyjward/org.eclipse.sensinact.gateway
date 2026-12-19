@@ -13,6 +13,7 @@
 package org.eclipse.sensinact.core.twin.impl;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map.Entry;
@@ -349,31 +350,104 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
             Predicate<ResourceSnapshot> valueFilter) {
 
         final Instant snapshotTime = Instant.now();
+        final long modelGeneration = nexusImpl.getModelGeneration();
+        final boolean links = snapshotOptions.contains(SnapshotOption.INCLUDE_LINKED_PROVIDERS_FULL)
+                || snapshotOptions.contains(SnapshotOption.INCLUDE_LINKED_PROVIDER_IDS);
 
-        // Filter providers with their API model
-        Stream<ProviderSnapshotImpl> providersStream = nexusImpl.getProviders().stream()
-                .map(p -> new ProviderSnapshotImpl(p, snapshotTime));
-        if (providerFilter != null) {
-            providersStream = providersStream.filter(providerFilter);
+        final List<ProviderSnapshot> result = new ArrayList<>();
+        for (Provider provider : nexusImpl.getProviders()) {
+            if (providerFilter != null || geoFilter != null) {
+                // The provider filter is given a snapshot without services, as documented
+                final ProviderSnapshotImpl bare = new ProviderSnapshotImpl(provider, snapshotTime);
+                if (providerFilter != null && !providerFilter.test(bare)) {
+                    continue;
+                }
+                if (geoFilter != null && !geoFilter.test(bare, provider.getAdmin().getLocation())) {
+                    continue;
+                }
+            }
+            result.add(select(fullSnapshot(provider, modelGeneration), provider, svcFilter, rcFilter, valueFilter,
+                    links && !provider.getLinkedProviders().isEmpty() ? snapshotOptions : null, snapshotTime));
         }
+        return result;
+    }
 
-        // Filter providers by location (raw provider)
-        if (geoFilter != null) {
-            // Filter the provider location
-            providersStream = providersStream
-                    .filter(p -> geoFilter.test(p, p.getModelProvider().getAdmin().getLocation()));
+    /**
+     * The full snapshot of a provider, taken again only when something in the provider or in the models changed
+     */
+    private ProviderSnapshotImpl fullSnapshot(final Provider provider, final long modelGeneration) {
+        final ProviderSnapshotCache cache = ProviderSnapshotCache.of(provider);
+        ProviderSnapshotImpl full = cache.get(modelGeneration);
+        if (full == null) {
+            final Instant snapshotTime = Instant.now();
+            full = new ProviderSnapshotImpl(provider, snapshotTime);
+            snapshotServicesAndResources(null, null, null, snapshotTime, full, false, true);
+            full.seal();
+            // A change of the models after this one is then seen
+            nexusImpl.watchModel(provider.eClass());
+            for (ServiceSnapshot s : full.getServices()) {
+                nexusImpl.watchModel(((ServiceSnapshotImpl) s).getModelEClass());
+            }
+            cache.put(full, modelGeneration);
         }
+        return full;
+    }
 
-        // Filter providers according to their services. The links are resolved here, in the command, for the kept
-        // providers only
-        providersStream = providersStream.map(p -> {
-            snapshotServicesAndResources(svcFilter, rcFilter, valueFilter, snapshotTime, p, false, true);
-            p.resolveLinkedProviders(snapshotOptions);
-            p.seal();
-            return p;
-        });
-
-        return providersStream.collect(Collectors.toList());
+    /**
+     * The part of a full snapshot that the filters keep: the full snapshot itself when they keep all of it with its
+     * values and no link is asked for, else a sealed copy that shares the services it keeps whole
+     *
+     * @param linkOptions the options of the links, <code>null</code> when no link is to be given
+     */
+    private static ProviderSnapshotImpl select(final ProviderSnapshotImpl full, final Provider provider,
+            final Predicate<ServiceSnapshot> svcFilter, final Predicate<ResourceSnapshot> rcFilter,
+            final Predicate<ResourceSnapshot> valueFilter, final EnumSet<SnapshotOption> linkOptions,
+            final Instant snapshotTime) {
+        // Made only at the first difference with the full snapshot, or to hold the links
+        ProviderSnapshotImpl copy = linkOptions == null ? null : new ProviderSnapshotImpl(full, snapshotTime);
+        final List<ServiceSnapshot> services = full.getServices();
+        for (int i = 0; i < services.size(); i++) {
+            final ServiceSnapshotImpl s = (ServiceSnapshotImpl) services.get(i);
+            final boolean keepService = svcFilter == null || svcFilter.test(s);
+            ServiceSnapshotImpl sCopy = null;
+            final List<ResourceSnapshot> resources = s.getResources();
+            for (int j = 0; j < resources.size(); j++) {
+                final ResourceSnapshotImpl r = (ResourceSnapshotImpl) resources.get(j);
+                final boolean keep = keepService && (rcFilter == null || rcFilter.test(r));
+                final boolean withValue = keep && (valueFilter == null || valueFilter.test(r));
+                if (sCopy == null && !(keep && withValue)) {
+                    if (copy == null) {
+                        copy = new ProviderSnapshotImpl(full, snapshotTime);
+                        for (int k = 0; k < i; k++) {
+                            copy.add((ServiceSnapshotImpl) services.get(k));
+                        }
+                    }
+                    sCopy = new ServiceSnapshotImpl(copy, s);
+                    for (int k = 0; k < j; k++) {
+                        sCopy.add(new ResourceSnapshotImpl(sCopy, (ResourceSnapshotImpl) resources.get(k), true));
+                    }
+                }
+                if (sCopy != null && keep) {
+                    sCopy.add(new ResourceSnapshotImpl(sCopy, r, withValue));
+                }
+            }
+            if (sCopy != null) {
+                sCopy.sealCopy();
+                if (!sCopy.getResources().isEmpty()) {
+                    copy.add(sCopy);
+                }
+            } else if (copy != null) {
+                copy.add(s);
+            }
+        }
+        if (copy == null) {
+            return full;
+        }
+        if (linkOptions != null) {
+            copy.resolveLinkedProviders(provider, linkOptions);
+        }
+        copy.sealCopy();
+        return copy;
     }
 
     private void snapshotServicesAndResources(Predicate<ServiceSnapshot> svcFilter,

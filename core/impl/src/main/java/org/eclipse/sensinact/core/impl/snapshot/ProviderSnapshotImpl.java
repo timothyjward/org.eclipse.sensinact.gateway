@@ -72,6 +72,42 @@ public class ProviderSnapshotImpl extends AbstractSnapshot implements ProviderSn
         this.modelProvider = provider;
     }
 
+    /**
+     * An empty copy of a sealed provider snapshot, filled with {@link #add} then sealed with {@link #sealCopy()}
+     *
+     * @param base            the sealed provider snapshot to copy
+     * @param snapshotInstant the time of the copy
+     */
+    public ProviderSnapshotImpl(final ProviderSnapshotImpl base, final Instant snapshotInstant) {
+        super(base.getName(), snapshotInstant);
+        this.modelPackageUri = base.modelPackageUri;
+        this.modelName = base.modelName;
+        this.modelProvider = null;
+    }
+
+    /**
+     * Seals a copy, whose services are already sealed
+     */
+    public void sealCopy() {
+        sealed = List.copyOf(services.values());
+    }
+
+    /**
+     * Resolves the links of a copy from the twin object of the provider, in the command that takes the snapshot
+     *
+     * @param provider        the twin object of the provider
+     * @param snapshotOptions the options of the snapshot
+     */
+    public void resolveLinkedProviders(final Provider provider, final EnumSet<SnapshotOption> snapshotOptions) {
+        final Provider previous = modelProvider;
+        modelProvider = provider;
+        try {
+            resolveLinkedProviders(snapshotOptions);
+        } finally {
+            modelProvider = previous;
+        }
+    }
+
     @Override
     public String toString() {
         return String.format("ProviderSnapshot(%s/%s/%s, %s)", modelPackageUri, modelName, getName(),

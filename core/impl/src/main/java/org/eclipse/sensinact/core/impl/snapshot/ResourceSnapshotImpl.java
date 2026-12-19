@@ -27,6 +27,7 @@ import org.eclipse.sensinact.core.model.impl.ResourceImpl;
 import org.eclipse.sensinact.core.model.nexus.emf.EMFUtil;
 import org.eclipse.sensinact.core.snapshot.ProviderSnapshot;
 import org.eclipse.sensinact.core.snapshot.ResourceSnapshot;
+import org.eclipse.sensinact.core.twin.DefaultTimedValue;
 import org.eclipse.sensinact.core.twin.TimedValue;
 import org.eclipse.sensinact.model.core.provider.Metadata;
 import org.eclipse.sensinact.model.core.provider.Service;
@@ -104,6 +105,26 @@ public class ResourceSnapshotImpl extends AbstractSnapshot implements ResourceSn
             // The map is already a new one, so it is not copied again
             this.metadata = EMFUtil.toMetadataAttributesToMap(rcMetadata, rcFeature);
         }
+    }
+
+    /**
+     * A copy of a sealed resource snapshot under another parent, with or without its value. The copy is sealed and
+     * shares the metadata of the original.
+     *
+     * @param parent    the new parent
+     * @param base      the sealed resource snapshot to copy
+     * @param withValue <code>false</code> to give the copy no value, as if never set
+     */
+    public ResourceSnapshotImpl(final ServiceSnapshotImpl parent, final ResourceSnapshotImpl base,
+            final boolean withValue) {
+        super(base.getName(), parent.getSnapshotTime());
+        this.service = parent;
+        this.rcFeature = base.rcFeature;
+        this.type = base.type;
+        this.resourceType = base.resourceType;
+        this.valueType = base.valueType;
+        this.metadata = base.metadata;
+        this.rcValue = withValue || resourceType == ResourceType.ACTION ? base.rcValue : new DefaultTimedValue<>();
     }
 
     /**

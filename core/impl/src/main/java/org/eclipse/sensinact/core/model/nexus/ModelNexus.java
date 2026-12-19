@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.BasicEList;
 import org.eclipse.emf.common.util.BasicEMap;
 import org.eclipse.emf.common.util.ECollections;
@@ -58,6 +59,7 @@ import org.eclipse.emf.ecore.ETypedElement;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.sensinact.core.authorization.SensinactUser;
 import org.eclipse.sensinact.core.command.impl.ActionHandler;
@@ -105,6 +107,23 @@ public class ModelNexus {
     private final Supplier<NotificationAccumulator> notificationAccumulator;
 
     private final Map<String, Provider> providers = new HashMap<>();
+
+    /**
+     * Changed whenever a watched model changes (a new service or resource, a metadata of the model): the providers
+     * of the model are not told
+     */
+    private long modelGeneration;
+
+    /** Follows the contents of the packages of the watched models */
+    private final EContentAdapter modelWatcher = new EContentAdapter() {
+        @Override
+        public void notifyChanged(Notification notification) {
+            super.notifyChanged(notification);
+            if (!notification.isTouch()) {
+                modelGeneration++;
+            }
+        }
+    };
 
     /**
      * The reverse mapping of child providers to parent providers
@@ -1620,6 +1639,28 @@ public class ModelNexus {
             getProviderofEPackage(ePackage).collect(Collectors.toSet())
                     .forEach(p -> doDeleteProvider(ePackage.getNsURI(), EMFUtil.getModelName(p.eClass()), p.getId()));
             removeEPackageInternal(ePackage);
+        }
+    }
+
+    /**
+     * The generation of the watched models, for the caches of the snapshots: it changes whenever one of them changes,
+     * which the providers of the model are not told of
+     *
+     * @return the current generation
+     */
+    public long getModelGeneration() {
+        return modelGeneration;
+    }
+
+    /**
+     * Watches the package of a model class, so that its changes change the generation of the models
+     *
+     * @param eClass the class of a provider or of a service
+     */
+    public void watchModel(EClass eClass) {
+        final EPackage ePackage = eClass.getEPackage();
+        if (ePackage != null && !ePackage.eAdapters().contains(modelWatcher)) {
+            ePackage.eAdapters().add(modelWatcher);
         }
     }
 

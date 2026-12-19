@@ -503,6 +503,56 @@ public class SensinactTwinTest {
         }
 
         @Test
+        void cachedSnapshotFollowsTheTwin() throws Exception {
+            final SensinactProvider provider = twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
+            final SensinactProvider other = twinImpl.createProvider(TEST_MODEL, "other");
+            final Instant timestamp = Instant.parse("2023-02-14T15:00:00.000Z");
+            twinImpl.getResource(TEST_PROVIDER, TEST_SERVICE, TEST_RESOURCE).setValue(42, timestamp);
+            final Predicate<ProviderSnapshot> mine = p -> TEST_PROVIDER.equals(p.getName());
+            final EnumSet<SnapshotOption> none = EnumSet.noneOf(SnapshotOption.class);
+
+            // Nothing changed: the same sealed snapshot is given again
+            final ProviderSnapshot first = twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0);
+            assertSame(first, twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0));
+
+            // A new value
+            twinImpl.getResource(TEST_PROVIDER, TEST_SERVICE, TEST_RESOURCE).setValue(43, timestamp.plusSeconds(1));
+            ProviderSnapshot snapshot = twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0);
+            assertEquals(43, snapshot.getResource(TEST_SERVICE, TEST_RESOURCE).getValue().getValue());
+            assertEquals(timestamp.plusSeconds(1),
+                    snapshot.getResource(TEST_SERVICE, TEST_RESOURCE).getMetadata().get("timestamp"));
+
+            // A new link, given on request only
+            provider.addLinkedProvider(other);
+            snapshot = twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0);
+            assertTrue(snapshot.getLinkedProviders().isEmpty());
+            snapshot = twinImpl.filteredSnapshot(null, mine, null, null, EnumSet.of(INCLUDE_LINKED_PROVIDER_IDS), null)
+                    .get(0);
+            assertEquals(List.of("other"),
+                    snapshot.getLinkedProviders().stream().map(l -> l.getName()).toList());
+
+            // A new resource of the model, set on another provider: the model change is not notified to this one
+            manager.getModel(TEST_MODEL).getServices().get(TEST_SERVICE).createResource("added")
+                    .withType(String.class).build();
+            twinImpl.getResource("other", TEST_SERVICE, "added").setValue("x", timestamp);
+            snapshot = twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0);
+            assertNotNull(snapshot.getResource(TEST_SERVICE, "added"));
+            assertFalse(snapshot.getResource(TEST_SERVICE, "added").isSet());
+
+            // A filtered view of the cached snapshot, with a value withheld
+            snapshot = twinImpl.filteredSnapshot(null, mine, null, r -> !"added".equals(r.getName()), none,
+                    r -> !TEST_RESOURCE.equals(r.getName())).get(0);
+            assertNull(snapshot.getResource(TEST_SERVICE, "added"));
+            assertFalse(snapshot.getResource(TEST_SERVICE, TEST_RESOURCE).isSet());
+            assertEquals(Set.of("timestamp"),
+                    snapshot.getResource(TEST_SERVICE, TEST_RESOURCE).getMetadata().keySet());
+            assertNotNull(snapshot.getResource(TEST_SERVICE, TEST_ACTION_RESOURCE));
+            // The full snapshot is not changed by the view
+            snapshot = twinImpl.filteredSnapshot(null, mine, null, null, none, null).get(0);
+            assertEquals(43, snapshot.getResource(TEST_SERVICE, TEST_RESOURCE).getValue().getValue());
+        }
+
+        @Test
         void simpleFilterOnProviderSnapshot() throws Exception {
             twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
 

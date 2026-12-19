@@ -58,6 +58,27 @@ public class ServiceSnapshotImpl extends AbstractSnapshot implements ServiceSnap
         this.modelService = modelService.getValue();
     }
 
+    /**
+     * An empty copy of a sealed service snapshot under another parent, filled with {@link #add} then sealed with
+     * {@link #sealCopy()}
+     *
+     * @param parent the new parent
+     * @param base   the sealed service snapshot to copy
+     */
+    public ServiceSnapshotImpl(final ProviderSnapshotImpl parent, final ServiceSnapshotImpl base) {
+        super(base.getName(), parent.getSnapshotTime());
+        this.provider = parent;
+        this.modelEClass = base.modelEClass;
+        this.modelService = null;
+    }
+
+    /**
+     * Seals a copy, whose resources are already sealed
+     */
+    public void sealCopy() {
+        sealed = List.copyOf(resources.values());
+    }
+
     @Override
     public String toString() {
         final ProviderSnapshot provider = getProvider();

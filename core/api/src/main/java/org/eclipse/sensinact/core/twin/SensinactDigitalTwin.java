@@ -219,7 +219,11 @@ public interface SensinactDigitalTwin extends CommandScoped {
      * only. All null filters are ignored, all associated items are accepted.
      * <p>
      * The snapshots are complete and immutable when returned: they hold no reference to the live twin and can be
-     * used outside the command that took them.
+     * used outside the command that took them. The twin may give the same snapshot of a provider to several calls
+     * while the provider does not change, and its snapshot time is then the time it was taken.
+     * <p>
+     * The service and resource filters must not depend on the resources of a service, or on the value of a
+     * resource: they may or may not be there when the filters are tested.
      *
      * @param geoFilter      Provider location filter
      * @param providerFilter Provider filter (without services)
