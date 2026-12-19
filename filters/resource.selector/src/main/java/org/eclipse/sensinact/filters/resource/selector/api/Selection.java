@@ -12,7 +12,10 @@
 **********************************************************************/
 package org.eclipse.sensinact.filters.resource.selector.api;
 
+import java.util.Arrays;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.eclipse.sensinact.filters.resource.selector.jackson.SelectionDeserializer;
@@ -58,13 +61,39 @@ public record Selection(
         return switch(type) {
             case EXACT:
                 yield value::equals;
-            case REGEX:
-                yield Pattern.compile(value).asMatchPredicate();
+            case REGEX: {
+                // A list of names joined as (a|b|c) is matched by a set: the regex engine tries each alternative
+                // in turn, for each name tested
+                final Set<String> names = literalAlternation(value);
+                yield names != null ? names::contains : Pattern.compile(value).asMatchPredicate();
+            }
             case REGEX_REGION:
                 yield Pattern.compile(value).asPredicate();
             default:
                 throw new UnsupportedOperationException("Unknown selection type " + type);
         };
+    }
+
+    /**
+     * Alternatives made only of characters that are literals in a regex, joined by <code>|</code>, optionally in
+     * one group
+     */
+    private static final Pattern LITERAL_ALTERNATION = Pattern
+            .compile("\\(?([-\\w~:@!,;=%&#'\"<>/ ]+(?:\\|[-\\w~:@!,;=%&#'\"<>/ ]+)*)\\)?");
+
+    /**
+     * Reads a regex as a list of names, when it is one
+     *
+     * @param regex the regex
+     * @return the names the regex matches, or <code>null</code> if it is not a plain list of names
+     */
+    private static Set<String> literalAlternation(final String regex) {
+        final Matcher matcher = LITERAL_ALTERNATION.matcher(regex);
+        // A parenthesis on one side only is not a group, the regex engine must report it
+        if (!matcher.matches() || regex.startsWith("(") != regex.endsWith(")")) {
+            return null;
+        }
+        return Set.of(Arrays.stream(matcher.group(1).split("\\|")).distinct().toArray(String[]::new));
     }
 
     public static enum MatchType {
