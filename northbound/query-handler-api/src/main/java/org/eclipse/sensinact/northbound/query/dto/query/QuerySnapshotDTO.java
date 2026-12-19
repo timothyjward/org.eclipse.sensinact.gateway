@@ -27,6 +27,12 @@ import com.fasterxml.jackson.annotation.JsonFormat.Feature;
 public class QuerySnapshotDTO extends AbstractQueryDTO {
 
     /**
+     * The layout of the result: <code>compact</code> groups the providers by model and gives each name once, any
+     * other value or none gives the usual layout
+     */
+    public String format;
+
+    /**
      * If set, include metadata in the result
      */
     public boolean includeMetadata = false;

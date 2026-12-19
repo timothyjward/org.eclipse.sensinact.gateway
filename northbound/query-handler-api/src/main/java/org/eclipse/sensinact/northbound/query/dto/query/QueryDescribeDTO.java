@@ -28,6 +28,12 @@ import com.fasterxml.jackson.annotation.JsonFormat.Feature;
 public class QueryDescribeDTO extends AbstractQueryDTO {
 
     /**
+     * The layout of the result: <code>compact</code> groups the providers by model and gives each name once, any
+     * other value or none gives the usual layout
+     */
+    public String format;
+
+    /**
      * Filter to apply
      */
     public String filter;

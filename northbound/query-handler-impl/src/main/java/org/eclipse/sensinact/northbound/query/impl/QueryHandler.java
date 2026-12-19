@@ -469,7 +469,11 @@ public class QueryHandler implements IQueryHandler {
         result.statusCode = 200;
 
         ICriterion criterion = resourceSelectorFilterFactory.parseResourceSelector(query.filter.stream());
-        result.providers = executeFilter(userSession, criterion, query.linkOptions).stream()
+        final Collection<ProviderSnapshot> snapshots = executeFilter(userSession, criterion, query.linkOptions);
+        if ("compact".equals(query.format)) {
+            return CompactLayout.snapshot(snapshots, safeLinkOptions(query.linkOptions), query.includeMetadata);
+        }
+        result.providers = snapshots.stream()
             .collect(toMap(ps -> ps.getName(), ps -> toSnapshotProviderDTO(ps, query.linkOptions, query.includeMetadata)));
 
         return result;
@@ -807,6 +811,9 @@ public class QueryHandler implements IQueryHandler {
         } else {
             // Direct listing
             providers = executeFilter(userSession, null, query.linkOptions == null ? List.of() : query.linkOptions);
+        }
+        if ("compact".equals(query.format)) {
+            return CompactLayout.listing(providers, query.attrs);
         }
 
         final ResultDescribeProvidersDTO result = new ResultDescribeProvidersDTO();

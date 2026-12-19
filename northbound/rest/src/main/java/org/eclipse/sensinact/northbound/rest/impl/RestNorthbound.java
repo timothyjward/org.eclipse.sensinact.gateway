@@ -220,6 +220,7 @@ public class RestNorthbound implements IRestNorthbound {
     public AbstractResultDTO describeProviders() {
         final QueryDescribeDTO query = new QueryDescribeDTO();
         query.attrs = uriInfo.getQueryParameters().getOrDefault("attrs", List.of());
+        query.format = uriInfo.getQueryParameters().getFirst("format");
         query.uri = new SensinactPath();
         injectFilter(query);
         return handleQuery(query);
@@ -283,8 +284,10 @@ public class RestNorthbound implements IRestNorthbound {
     }
 
     @Override
-    public AbstractResultDTO getSnapshot(final boolean includeMetadata, List<ResourceSelector> filter) {
+    public AbstractResultDTO getSnapshot(final boolean includeMetadata, final String format,
+            List<ResourceSelector> filter) {
         final QuerySnapshotDTO query = new QuerySnapshotDTO();
+        query.format = format;
         query.uri = new SensinactPath();
         query.filter = filter;
         query.includeMetadata = includeMetadata;

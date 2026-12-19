@@ -14,6 +14,7 @@ package org.eclipse.sensinact.northbound.query.api;
 
 import org.eclipse.sensinact.northbound.query.dto.notification.ResultResourceNotificationDTO;
 import org.eclipse.sensinact.northbound.query.dto.notification.ResultSnapshotNotificationDTO;
+import org.eclipse.sensinact.northbound.query.dto.result.CompactResultDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.ErrorResultDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.ResponseSnapshotDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.ResultActDTO;
@@ -44,6 +45,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo.Id;
         @Type(value = ResultListServicesDTO.class, name = "SERVICES_LIST"),
         @Type(value = ResultListResourcesDTO.class, name = "RESOURCES_LIST"),
         @Type(value = ResponseSnapshotDTO.class, name = "SNAPSHOT_RESPONSE"),
+        @Type(value = CompactResultDTO.class, names = { "SNAPSHOT_COMPACT", "COMPLETE_LIST_COMPACT" }),
         @Type(value = TypedResponse.class, names = { "DESCRIBE_PROVIDER", "DESCRIBE_SERVICE", "DESCRIBE_RESOURCE",
                 "GET_RESPONSE", "SET_RESPONSE" }),
         @Type(value = ResultActDTO.class, name = "ACT_RESPONSE"),

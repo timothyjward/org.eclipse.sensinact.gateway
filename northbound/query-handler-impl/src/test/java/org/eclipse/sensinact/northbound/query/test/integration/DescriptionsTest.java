@@ -27,6 +27,10 @@ import org.eclipse.sensinact.core.model.SensinactModelManager;
 import org.eclipse.sensinact.core.push.DataUpdate;
 import org.eclipse.sensinact.core.push.dto.GenericDto;
 import org.eclipse.sensinact.core.twin.SensinactDigitalTwin;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ProviderSelection;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ResourceSelection;
+import org.eclipse.sensinact.filters.resource.selector.api.Selection;
 import org.eclipse.sensinact.northbound.query.api.AbstractResultDTO;
 import org.eclipse.sensinact.northbound.query.api.EResultType;
 import org.eclipse.sensinact.northbound.query.api.IQueryHandler;
@@ -34,7 +38,9 @@ import org.eclipse.sensinact.northbound.query.dto.SensinactPath;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryDescribeDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryLinkDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryListDTO;
+import org.eclipse.sensinact.northbound.query.dto.query.QuerySnapshotDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QuerySnapshotDTO.SnapshotLinkOption;
+import org.eclipse.sensinact.northbound.query.dto.result.CompactResultDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.CompleteProviderDescriptionDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.MetadataDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.ResponseDescribeProviderDTO;
@@ -159,6 +165,48 @@ public class DescriptionsTest {
         }
         assertTrue(gotAdmin, "Admin service not found");
         assertTrue(gotService, "Test service not found");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void compactListAndSnapshot() throws Exception {
+        push.pushUpdate(utils.makeDto(PROVIDER, SERVICE, RESOURCE, VALUE, Integer.class)).getValue();
+
+        // The listing: the structure of the services once per model, the providers by name
+        final QueryDescribeDTO list = new QueryDescribeDTO();
+        list.uri = new SensinactPath();
+        list.format = "compact";
+        AbstractResultDTO rawResult = handler.handleQuery(session, list);
+        utils.assertResultSuccess(rawResult, EResultType.COMPLETE_LIST_COMPACT);
+        Map<String, Object> model = ((CompactResultDTO) rawResult).models.values().stream()
+                .filter(m -> m.containsKey(PROVIDER)).findFirst().map(m -> (Map<String, Object>) m.get(PROVIDER))
+                .orElseThrow();
+        // A pushed resource can be updated but not set
+        assertEquals("SENSOR RO", ((Map<String, Object>) ((Map<String, Object>) model.get("services")).get(SERVICE))
+                .get(RESOURCE));
+        assertTrue(((Map<String, Object>) model.get("providers")).containsKey(PROVIDER));
+
+        // The snapshot: the values by provider, service and resource
+        final QuerySnapshotDTO snapshot = new QuerySnapshotDTO();
+        snapshot.uri = new SensinactPath();
+        snapshot.format = "compact";
+        final ResourceSelection resourceSelection = new ResourceSelection(new Selection(SERVICE),
+                new Selection(RESOURCE), null);
+        snapshot.filter = List.of(new ResourceSelector(List.of(new ProviderSelection(null, null,
+                new Selection(PROVIDER), List.of(resourceSelection), null)), null));
+        rawResult = handler.handleQuery(session, snapshot);
+        utils.assertResultSuccess(rawResult, EResultType.SNAPSHOT_COMPACT);
+        // By package URI, model, provider, service and resource
+        model = child(((CompactResultDTO) rawResult).models.values().iterator().next(), PROVIDER);
+        final Map<String, Object> resource = child(child(child(child(model, PROVIDER), "services"), SERVICE),
+                RESOURCE);
+        assertEquals(VALUE, resource.get("value"));
+        assertEquals("int", resource.get("type"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> child(final Map<String, Object> map, final String key) {
+        return (Map<String, Object>) map.get(key);
     }
 
     @Test

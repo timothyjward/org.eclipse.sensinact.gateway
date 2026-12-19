@@ -23,6 +23,10 @@ public enum EResultType {
     SERVICES_LIST,
     RESOURCES_LIST,
     SNAPSHOT_RESPONSE,
+    /** A snapshot in the compact layout, grouped by model */
+    SNAPSHOT_COMPACT,
+    /** A listing in the compact layout, grouped by model */
+    COMPLETE_LIST_COMPACT,
     DESCRIBE_PROVIDER,
     DESCRIBE_SERVICE,
     DESCRIBE_RESOURCE,

@@ -42,7 +42,8 @@ public interface IRestNorthbound {
 
     @Path("snapshot")
     @POST
-    AbstractResultDTO getSnapshot(@QueryParam("metadata") @DefaultValue("false") boolean includeMetadata, List<ResourceSelector> filter);
+    AbstractResultDTO getSnapshot(@QueryParam("metadata") @DefaultValue("false") boolean includeMetadata,
+            @QueryParam("format") String format, List<ResourceSelector> filter);
 
     @Path("snapshot/subscribe")
     @GET
