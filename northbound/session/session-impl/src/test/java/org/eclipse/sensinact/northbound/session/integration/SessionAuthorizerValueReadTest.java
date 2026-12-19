@@ -146,12 +146,18 @@ public class SessionAuthorizerValueReadTest {
     }
 
     private void useEngine(PreAuth readPreAuth, PreAuth updatePreAuth) throws InterruptedException {
+        useEngine(readPreAuth, updatePreAuth, false);
+    }
+
+    private void useEngine(PreAuth readPreAuth, PreAuth updatePreAuth, boolean modelWide)
+            throws InterruptedException {
         if (registration != null) {
             registration.unregister();
         }
         Hashtable<String, Object> properties = new Hashtable<>();
         properties.put("scope", "SessionAuthorizerValueReadTest");
         final Engine engine = new Engine(readPreAuth, updatePreAuth);
+        engine.modelWide = modelWide;
         registration = context.registerService(AuthorizationEngine.class, engine, properties);
         // The session manager binds the engine dynamically and expires its sessions: wait until a new one uses it
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -233,6 +239,24 @@ public class SessionAuthorizerValueReadTest {
                 .filter(p -> PROVIDER.equals(p.getName())).findFirst().orElseThrow();
         assertEquals(42, snapshot.getResource("svc", READABLE).getValue().getValue());
         assertNoValue(snapshot.getResource("svc", HIDDEN));
+    }
+
+    @Test
+    void testFilteredSnapshotWithModelPermission() throws Exception {
+        // A permission on the whole model spares the check of each resource
+        useEngine(PreAuth.UNKNOWN, PreAuth.UNKNOWN, true);
+        ProviderSnapshot snapshot = session().filteredSnapshot(null).stream()
+                .filter(p -> PROVIDER.equals(p.getName())).findFirst().orElseThrow();
+        assertEquals(42, snapshot.getResource("svc", READABLE).getValue().getValue());
+        assertEquals(42, snapshot.getResource("svc", HIDDEN).getValue().getValue());
+        assertTrue(readCalls.isEmpty(), readCalls.toString());
+
+        // The pre-authorizer still withholds the values it denies
+        useEngine(PreAuth.DENY, PreAuth.UNKNOWN, true);
+        snapshot = session().filteredSnapshot(null).stream().filter(p -> PROVIDER.equals(p.getName())).findFirst()
+                .orElseThrow();
+        assertNoValue(snapshot.getResource("svc", READABLE));
+        assertTrue(readCalls.isEmpty(), readCalls.toString());
     }
 
     /** A filter on the values, which must not tell whether the hidden value is the one it looks for */
@@ -631,6 +655,9 @@ public class SessionAuthorizerValueReadTest {
         /** Set when a session uses this engine, which tells it from the previous one */
         volatile boolean used;
 
+        /** When set, READ and DESCRIBE are granted on every model, and asked of the authorizer only by model */
+        volatile boolean modelWide;
+
         Engine(PreAuth readPreAuth, PreAuth updatePreAuth) {
             this.readPreAuth = readPreAuth;
             this.updatePreAuth = updatePreAuth;
@@ -690,7 +717,12 @@ public class SessionAuthorizerValueReadTest {
                         return true;
                     }
                     readCalls.add(provider + "/" + service + "/" + resource);
-                    return !HIDDEN.equals(resource);
+                    return modelWide || !HIDDEN.equals(resource);
+                }
+
+                @Override
+                public boolean hasModelPermission(PermissionLevel level, String modelPackageUri, String model) {
+                    return modelWide && (level == PermissionLevel.READ || level == PermissionLevel.DESCRIBE);
                 }
             };
         }

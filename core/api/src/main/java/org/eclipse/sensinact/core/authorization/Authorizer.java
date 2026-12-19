@@ -85,4 +85,19 @@ public interface Authorizer {
         return hasResourcePermission(level, provider.getModelPackageUri(), provider.getModelName(), provider.getName(),
                 service.getName(), resource.getName());
     }
+
+    /**
+     * Test whether the user has the access level on every provider, service and resource of the model, so that the
+     * caller can skip the check of each of them. An authorizer that cannot tell answers <code>false</code>, which is
+     * always correct: the items are then checked one by one.
+     *
+     * @param level           the access level
+     * @param modelPackageUri the package URI of the model
+     * @param model           the name of the model
+     * @return <code>true</code> only if every <code>has*Permission</code> method answers <code>true</code> for this
+     *         level on any item of the model, present or future
+     */
+    default boolean hasModelPermission(PermissionLevel level, String modelPackageUri, String model) {
+        return false;
+    }
 }
