@@ -117,11 +117,14 @@ public class EMFUtil {
     }
 
     public static Map<String, Object> toMetadataAttributesToMap(Metadata metadata, EModelElement element) {
-        // Sized for the attributes of the metadata of a resource and a few more entries, so it does not grow
-        Map<String, Object> attributes = new HashMap<>(32);
-
         // Get merged (extra | details) metadata
         NexusMetadata nexusMetadata = getReadOnlyMetadataView(element);
+
+        // Sized for its entries, so that it does not grow and is not oversized: a snapshot makes one per resource
+        final int size = (nexusMetadata == null ? 0 : 1 + nexusMetadata.getExtra().size())
+                + (metadata == null ? 0 : metadata.eClass().getEAllAttributes().size() + metadata.getExtra().size());
+        Map<String, Object> attributes = new HashMap<>((int) (size / 0.75f) + 1);
+
         if (nexusMetadata != null) {
             attributes.put("timestamp", nexusMetadata.getTimestamp());
             nexusMetadata.getExtra().forEach(entry -> attributes.put(entry.getKey(), entry.getValue().getValue()));
