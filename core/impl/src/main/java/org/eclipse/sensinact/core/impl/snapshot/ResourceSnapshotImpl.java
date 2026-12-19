@@ -14,6 +14,7 @@
 package org.eclipse.sensinact.core.impl.snapshot;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -48,9 +49,12 @@ public class ResourceSnapshotImpl extends AbstractSnapshot implements ResourceSn
     private final ETypedElement rcFeature;
 
     /**
-     * Resource metadata
+     * Resource metadata: made when first asked for, or when the snapshot is sealed
      */
-    private final Map<String, Object> metadata;
+    private Map<String, Object> metadata;
+
+    /** The live metadata of the resource, read only until the snapshot is sealed */
+    private Metadata liveMetadata;
 
     /**
      * Resource content type
@@ -69,6 +73,18 @@ public class ResourceSnapshotImpl extends AbstractSnapshot implements ResourceSn
 
     public ResourceSnapshotImpl(final ServiceSnapshotImpl parent, final ETypedElement rcFeature,
             final Instant snapshotInstant) {
+        this(parent, rcFeature, snapshotInstant, false);
+    }
+
+    /**
+     * @param parent          the snapshot of the service
+     * @param rcFeature       the feature of the resource
+     * @param snapshotInstant the time of the snapshot
+     * @param lazy            when true, the metadata map is made when first asked for or when the snapshot is sealed,
+     *                        which must then be done in the command that takes it
+     */
+    public ResourceSnapshotImpl(final ServiceSnapshotImpl parent, final ETypedElement rcFeature,
+            final Instant snapshotInstant, final boolean lazy) {
         super(rcFeature.getName(), snapshotInstant);
         this.service = parent;
         this.rcFeature = rcFeature;
@@ -80,9 +96,34 @@ public class ResourceSnapshotImpl extends AbstractSnapshot implements ResourceSn
 
         Service modelService = parent.getModelService();
         Metadata rcMetadata = modelService == null ? null : modelService.getMetadata().get(rcFeature);
-        // Made now: the stored metadata is live and is not thread safe, a snapshot must keep the values it had.
-        // The map is already a new one, so it is not copied again
-        this.metadata = EMFUtil.toMetadataAttributesToMap(rcMetadata, rcFeature);
+        if (lazy) {
+            // Most resources of a filtered snapshot are dropped before anyone reads their metadata
+            this.liveMetadata = rcMetadata;
+        } else {
+            // Made now: the stored metadata is live and is not thread safe, a snapshot must keep the values it had.
+            // The map is already a new one, so it is not copied again
+            this.metadata = EMFUtil.toMetadataAttributesToMap(rcMetadata, rcFeature);
+        }
+    }
+
+    /**
+     * The live metadata of the resource, for the timestamp of its value: only until the snapshot is sealed
+     *
+     * @return the live metadata, or <code>null</code> once sealed or if the snapshot was not lazy
+     */
+    public Metadata getLiveMetadata() {
+        return liveMetadata;
+    }
+
+    /**
+     * Makes the snapshot independent from the live model, in the command that takes it
+     */
+    public void seal() {
+        if (metadata == null) {
+            metadata = EMFUtil.toMetadataAttributesToMap(liveMetadata, rcFeature);
+        }
+        metadata = Collections.unmodifiableMap(metadata);
+        liveMetadata = null;
     }
 
     @Override
@@ -99,6 +140,10 @@ public class ResourceSnapshotImpl extends AbstractSnapshot implements ResourceSn
 
     @Override
     public Map<String, Object> getMetadata() {
+        if (metadata == null) {
+            // Asked for by a filter, in the command that takes the snapshot
+            metadata = EMFUtil.toMetadataAttributesToMap(liveMetadata, rcFeature);
+        }
         return metadata;
     }
 

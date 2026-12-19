@@ -314,7 +314,9 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
             return;
         }
 
-        final Metadata metadata = svc == null ? null : svc.getMetadata().get(rcFeature);
+        // A lazy snapshot already holds the metadata: looking it up again in the map of the service is costly
+        final Metadata liveMetadata = rcSnapshot.getLiveMetadata();
+        final Metadata metadata = liveMetadata != null ? liveMetadata : svc.getMetadata().get(rcFeature);
         final Instant timestamp;
         if (metadata != null) {
             timestamp = metadata.getTimestamp();
@@ -337,6 +339,14 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
     public List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
             Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
             Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> snapshotOptions) {
+        return filteredSnapshot(geoFilter, providerFilter, svcFilter, rcFilter, snapshotOptions, null);
+    }
+
+    @Override
+    public List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
+            Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
+            Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> snapshotOptions,
+            Predicate<ResourceSnapshot> valueFilter) {
 
         final Instant snapshotTime = Instant.now();
 
@@ -357,8 +367,9 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
         // Filter providers according to their services. The links are resolved here, in the command, for the kept
         // providers only
         providersStream = providersStream.map(p -> {
-            snapshotServicesAndResources(svcFilter, rcFilter, snapshotTime, p, false);
+            snapshotServicesAndResources(svcFilter, rcFilter, valueFilter, snapshotTime, p, false, true);
             p.resolveLinkedProviders(snapshotOptions);
+            p.seal();
             return p;
         });
 
@@ -368,28 +379,55 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
     private void snapshotServicesAndResources(Predicate<ServiceSnapshot> svcFilter,
             Predicate<ResourceSnapshot> rcFilter, final Instant snapshotTime, ProviderSnapshotImpl p,
             boolean keepEmptyServices) {
+        snapshotServicesAndResources(svcFilter, rcFilter, null, snapshotTime, p, keepEmptyServices, false);
+    }
+
+    /**
+     * Fills a provider snapshot. Loops rather than streams: this runs for every resource of the twin in a full
+     * snapshot, on the gateway thread
+     *
+     * @param valueFilter       the resources it rejects are given with no value, as if never set; <code>null</code>
+     *                          to give all values
+     * @param lazy              whether the metadata maps are made only for the resources that are kept, in which case
+     *                          the snapshot must be sealed in the command
+     */
+    private void snapshotServicesAndResources(Predicate<ServiceSnapshot> svcFilter,
+            Predicate<ResourceSnapshot> rcFilter, Predicate<ResourceSnapshot> valueFilter, final Instant snapshotTime,
+            ProviderSnapshotImpl p, boolean keepEmptyServices, boolean lazy) {
         final Provider modelProvider = p.getModelProvider();
-        nexusImpl.getServiceInstancesForProvider(modelProvider).entrySet().stream()
-                .map(e -> new ServiceSnapshotImpl(p, e.getKey(), e.getValue(), snapshotTime))
-                .filter(svcFilter != null ? svcFilter : x -> Boolean.TRUE)
-                // Filter services according to their resources
-                .map(s -> {
-                    snapshotResources(rcFilter, snapshotTime, s);
-                    return s;
-                })
-                .filter(s -> keepEmptyServices || !s.getResources().isEmpty())
-                .forEach(p::add);
+        for (Entry<String, Entry<EClass, Service>> e : nexusImpl.getServiceInstancesForProvider(modelProvider)
+                .entrySet()) {
+            final ServiceSnapshotImpl s = new ServiceSnapshotImpl(p, e.getKey(), e.getValue(), snapshotTime);
+            if (svcFilter != null && !svcFilter.test(s)) {
+                continue;
+            }
+            snapshotResources(rcFilter, valueFilter, snapshotTime, s, lazy);
+            if (keepEmptyServices || !s.getResources().isEmpty()) {
+                p.add(s);
+            }
+        }
     }
 
     private void snapshotResources(Predicate<ResourceSnapshot> rcFilter, final Instant snapshotTime,
             ServiceSnapshotImpl s) {
-        nexusImpl.getResourcesForService(s.getModelEClass())
-                .map(f -> new ResourceSnapshotImpl(s, f, snapshotTime))
-                .filter(rcFilter != null ? rcFilter : x -> Boolean.TRUE)
-                .forEach(r -> {
-                    fillInResource(r);
-                    s.add(r);
-                });
+        snapshotResources(rcFilter, null, snapshotTime, s, false);
+    }
+
+    private void snapshotResources(Predicate<ResourceSnapshot> rcFilter, Predicate<ResourceSnapshot> valueFilter,
+            final Instant snapshotTime, ServiceSnapshotImpl s, boolean lazy) {
+        nexusImpl.getResourcesForService(s.getModelEClass()).forEach(f -> {
+            final ResourceSnapshotImpl r = new ResourceSnapshotImpl(s, f, snapshotTime, lazy);
+            if (rcFilter != null && !rcFilter.test(r)) {
+                return;
+            }
+            if (valueFilter == null || valueFilter.test(r)) {
+                fillInResource(r);
+            } else if (r.getResourceType() != ResourceType.ACTION) {
+                // Given with no value, as if never set
+                r.setValue(new DefaultTimedValue<>());
+            }
+            s.add(r);
+        });
     }
 
     @Override

@@ -50,7 +50,10 @@ public class ProviderSnapshotImpl extends AbstractSnapshot implements ProviderSn
     /**
      * Provider model
      */
-    private final Provider modelProvider;
+    private Provider modelProvider;
+
+    /** The services, once sealed */
+    private List<ServiceSnapshot> sealed;
 
     /** Empty until resolved in the command of the snapshot: most snapshots of a filter are dropped before */
     private List<LinkedProviderSnapshot> linked = List.of();
@@ -91,6 +94,9 @@ public class ProviderSnapshotImpl extends AbstractSnapshot implements ProviderSn
 
     @Override
     public List<ServiceSnapshot> getServices() {
+        if (sealed != null) {
+            return sealed;
+        }
         return List.copyOf(services.values());
     }
 
@@ -131,5 +137,17 @@ public class ProviderSnapshotImpl extends AbstractSnapshot implements ProviderSn
     @Override
     public List<LinkedProviderSnapshot> getLinkedProviders() {
         return linked;
+    }
+
+    /**
+     * Seals the snapshot once complete, in the command that takes it: the lists are fixed, the metadata maps are
+     * made, and the live model is released, so that it can be given to callers as it is
+     */
+    public void seal() {
+        for (ServiceSnapshotImpl s : services.values()) {
+            s.seal();
+        }
+        sealed = List.copyOf(services.values());
+        modelProvider = null;
     }
 }

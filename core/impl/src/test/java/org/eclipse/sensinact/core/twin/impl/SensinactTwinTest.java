@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -463,6 +465,41 @@ public class SensinactTwinTest {
             assertEquals(Set.of("fizz", "timestamp"), metadata.keySet());
             assertEquals("buzz", metadata.get("fizz"));
             assertNull(metadata.get("timestamp"));
+        }
+
+        @Test
+        void valueFilterAndSealedSnapshot() throws Exception {
+            twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
+            final Instant timestamp = Instant.parse("2023-02-14T15:00:00.000Z");
+            twinImpl.getResource(TEST_PROVIDER, TEST_SERVICE, TEST_RESOURCE).setValue(42, timestamp);
+
+            // The value filter withholds the value, the resource and its metadata stay
+            List<ProviderSnapshot> list = twinImpl.filteredSnapshot(null, p -> TEST_PROVIDER.equals(p.getName()),
+                    null, null, EnumSet.noneOf(SnapshotOption.class),
+                    r -> !TEST_RESOURCE.equals(r.getName()));
+            assertEquals(1, list.size());
+            ResourceSnapshot rs = list.get(0).getResource(TEST_SERVICE, TEST_RESOURCE);
+            assertNotNull(rs);
+            assertFalse(rs.isSet());
+            assertNull(rs.getValue().getValue());
+            assertNull(rs.getValue().getTimestamp());
+            assertEquals(Set.of("timestamp"), rs.getMetadata().keySet());
+
+            list = twinImpl.filteredSnapshot(null, p -> TEST_PROVIDER.equals(p.getName()), null, null,
+                    EnumSet.noneOf(SnapshotOption.class), null);
+            rs = list.get(0).getResource(TEST_SERVICE, TEST_RESOURCE);
+            assertEquals(42, rs.getValue().getValue());
+            assertEquals(timestamp, rs.getValue().getTimestamp());
+
+            // Sealed: a later change of the twin is not seen, and nothing can be changed
+            twinImpl.getResource(TEST_PROVIDER, TEST_SERVICE, TEST_RESOURCE).setValue(43, timestamp.plusSeconds(1));
+            assertEquals(42, rs.getValue().getValue());
+            assertEquals(timestamp, rs.getMetadata().get("timestamp"));
+            final Map<String, Object> metadata = rs.getMetadata();
+            assertThrows(UnsupportedOperationException.class, () -> metadata.put("foo", "bar"));
+            final List<ServiceSnapshot> services = list.get(0).getServices();
+            assertThrows(UnsupportedOperationException.class, () -> services.remove(0));
+            assertSame(services, list.get(0).getServices());
         }
 
         @Test

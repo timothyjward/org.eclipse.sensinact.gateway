@@ -711,13 +711,18 @@ public class SensiNactSessionImpl implements SensiNactSession {
             EnumSet<SnapshotOption> snapshotOptions, boolean waitForGateway) {
         // We check validity here as we don't use the blocking safeExecute
         checkWithException();
-        Predicate<ResourceSnapshot> resource = this::authorizeResource;
+        // One pass in the twin: the value of a resource is withheld there, with the READ answer kept from the test
+        // of its visibility
+        final ReadMemo memo = new ReadMemo();
+        final Predicate<ResourceSnapshot> resource = r -> visibleAndRead(r, memo);
+        final Predicate<ResourceSnapshot> values = r -> r == memo.last ? memo.read
+                : canReadValue(r.getService().getProvider(), r.getService(), r);
 
         Promise<List<ProviderSnapshot>> snapshots;
         if (filter == null) {
             snapshots = thread.execute(getCommand((m) -> safeProviderSnapshots(m, m.filteredSnapshot(null,
-                    ps -> authorizeProvider(m, ps, false), ss -> authorizeService(m, ss), resource, snapshotOptions)),
-                    this::withholdUnreadValues, null));
+                    ps -> authorizeProvider(m, ps, false), ss -> authorizeService(m, ss), resource, snapshotOptions,
+                    values)), Function.identity(), null));
             if(waitForGateway) {
                 safeGetValue(snapshots);
             }
@@ -733,8 +738,9 @@ public class SensiNactSessionImpl implements SensiNactSession {
                 // An item is returned only if both the filter and the authorization accept it, whatever the
                 // filter reads: testing the filter first spares the authorization of the items it drops
                 return safeProviderSnapshots(m, m.filteredSnapshot(location, pf == null ? provider : pf.and(provider),
-                        sf == null ? service : sf.and(service), rf == null ? resource : rf.and(resource), snapshotOptions));
-            }, this::withholdUnreadValues, null)); // before the value filter, which must not see unread values
+                        sf == null ? service : sf.and(service), rf == null ? resource : rf.and(resource), snapshotOptions,
+                        values));
+            }, Function.identity(), null)); // values withheld before the value filter, which must not see them
             if(waitForGateway) {
                 safeGetValue(snapshots);
             }
@@ -761,7 +767,12 @@ public class SensiNactSessionImpl implements SensiNactSession {
      * @return
      */
     private List<ProviderSnapshot> safeProviderSnapshots(SensinactDigitalTwin twin, List<ProviderSnapshot> snapshots) {
-        return snapshots.stream().map(ps -> safeProviderSnapshot(twin, ps)).toList();
+        final List<ProviderSnapshot> result = new ArrayList<>(snapshots.size());
+        for (ProviderSnapshot ps : snapshots) {
+            // A filtered snapshot of the twin is immutable: with no link to check, there is nothing to copy
+            result.add(ps.getLinkedProviders().isEmpty() ? ps : safeProviderSnapshot(twin, ps));
+        }
+        return result;
     }
 
     /**
@@ -948,6 +959,29 @@ public class SensiNactSessionImpl implements SensiNactSession {
      * @param resource
      * @return
      */
+    /**
+     * The READ answer of the last resource found visible, which the value filter of the twin asks for right after
+     */
+    private static final class ReadMemo {
+        ResourceSnapshot last;
+        boolean read;
+    }
+
+    /**
+     * Whether the resource is visible, and for a visible one whether its value can be read: the READ answer is kept
+     * for the value filter, which the twin asks right after
+     */
+    private boolean visibleAndRead(ResourceSnapshot sr, ReadMemo memo) {
+        memo.last = sr;
+        if (!authorizeResource(sr)) {
+            memo.read = false;
+            return false;
+        }
+        final ServiceSnapshot ss = sr.getService();
+        memo.read = canReadValue(ss.getProvider(), ss, sr);
+        return true;
+    }
+
     private boolean authorizeResource(ResourceSnapshot sr) {
         ServiceSnapshot ss = sr.getService();
         ProviderSnapshot ps = ss.getProvider();

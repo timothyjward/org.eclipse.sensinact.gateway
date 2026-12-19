@@ -45,7 +45,10 @@ public class ServiceSnapshotImpl extends AbstractSnapshot implements ServiceSnap
     /**
      * Model service
      */
-    private final Service modelService;
+    private Service modelService;
+
+    /** The resources, once sealed */
+    private List<ResourceSnapshot> sealed;
 
     public ServiceSnapshotImpl(final ProviderSnapshotImpl parent, final String serviceName,
             Entry<EClass, Service> modelService, Instant timestamp) {
@@ -81,11 +84,25 @@ public class ServiceSnapshotImpl extends AbstractSnapshot implements ServiceSnap
 
     @Override
     public List<ResourceSnapshot> getResources() {
+        if (sealed != null) {
+            return sealed;
+        }
         return List.copyOf(resources.values());
     }
 
     @Override
     public ResourceSnapshotImpl getResource(String name) {
         return resources.get(name);
+    }
+
+    /**
+     * Seals the resources and releases the live model, in the command that takes the snapshot
+     */
+    public void seal() {
+        for (ResourceSnapshotImpl r : resources.values()) {
+            r.seal();
+        }
+        sealed = List.copyOf(resources.values());
+        modelService = null;
     }
 }
