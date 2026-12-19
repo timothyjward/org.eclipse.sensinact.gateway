@@ -13,6 +13,7 @@
 package org.eclipse.sensinact.northbound.query.test.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -27,6 +28,10 @@ import org.eclipse.sensinact.core.model.SensinactModelManager;
 import org.eclipse.sensinact.core.push.DataUpdate;
 import org.eclipse.sensinact.core.push.dto.GenericDto;
 import org.eclipse.sensinact.core.twin.SensinactDigitalTwin;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ProviderSelection;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ResourceSelection;
+import org.eclipse.sensinact.filters.resource.selector.api.Selection;
 import org.eclipse.sensinact.northbound.query.api.AbstractResultDTO;
 import org.eclipse.sensinact.northbound.query.api.EResultType;
 import org.eclipse.sensinact.northbound.query.api.IQueryHandler;
@@ -34,6 +39,7 @@ import org.eclipse.sensinact.northbound.query.dto.SensinactPath;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryDescribeDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryLinkDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QueryListDTO;
+import org.eclipse.sensinact.northbound.query.dto.query.QuerySnapshotDTO;
 import org.eclipse.sensinact.northbound.query.dto.query.QuerySnapshotDTO.SnapshotLinkOption;
 import org.eclipse.sensinact.northbound.query.dto.result.CompleteProviderDescriptionDTO;
 import org.eclipse.sensinact.northbound.query.dto.result.MetadataDTO;
@@ -59,6 +65,10 @@ import org.osgi.test.common.annotation.Property;
 import org.osgi.test.common.annotation.config.WithConfiguration;
 import org.osgi.util.promise.Promise;
 import org.osgi.util.promise.PromiseFactory;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Requirement(namespace = ServiceNamespace.SERVICE_NAMESPACE, filter = "(objectClass=org.eclipse.sensinact.northbound.session.SensiNactSessionManager)")
 @WithConfiguration(pid = "sensinact.session.manager", properties = {
@@ -159,6 +169,49 @@ public class DescriptionsTest {
         }
         assertTrue(gotAdmin, "Admin service not found");
         assertTrue(gotService, "Test service not found");
+    }
+
+    /**
+     * The JSON of each provider is written once per snapshot: the written result must stay the same, and follow the
+     * changes of the provider
+     */
+    @Test
+    void writtenResultsFollowTheProvider() throws Exception {
+        final JsonMapper mapper = JsonMapper.builder().configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false)
+                .build();
+        push.pushUpdate(utils.makeDto(PROVIDER, SERVICE, RESOURCE, VALUE, Integer.class)).getValue();
+
+        final QuerySnapshotDTO snapshot = new QuerySnapshotDTO();
+        snapshot.uri = new SensinactPath();
+        final ResourceSelection resourceSelection = new ResourceSelection(new Selection(SERVICE),
+                new Selection(RESOURCE), null);
+        snapshot.filter = List.of(new ResourceSelector(List.of(new ProviderSelection(null, null,
+                new Selection(PROVIDER), List.of(resourceSelection), null)), null));
+        final QueryDescribeDTO list = new QueryDescribeDTO();
+        list.uri = new SensinactPath();
+
+        for (Object value : new Object[] { VALUE, VALUE, 43 }) {
+            if (!VALUE.equals(value)) {
+                push.pushUpdate(utils.makeDto(PROVIDER, SERVICE, RESOURCE, value, Integer.class)).getValue();
+            }
+            final JsonNode written = mapper.readTree(mapper.writeValueAsString(handler.handleQuery(session, snapshot)));
+            assertEquals("SNAPSHOT_RESPONSE", written.get("type").asString());
+            final JsonNode resource = written.get("providers").get(PROVIDER).get("services").get(SERVICE)
+                    .get("resources").get(RESOURCE);
+            assertEquals(value, resource.get("value").asInt());
+            assertEquals(RESOURCE, resource.get("name").asString());
+            assertTrue(resource.get("timestamp").asLong() > 0);
+
+            final JsonNode listing = mapper.readTree(mapper.writeValueAsString(handler.handleQuery(session, list)));
+            JsonNode provider = null;
+            for (JsonNode p : listing.get("providers")) {
+                if (PROVIDER.equals(p.get("name").asString())) {
+                    provider = p;
+                }
+            }
+            assertNotNull(provider);
+            assertTrue(provider.get("services").isArray());
+        }
     }
 
     @Test

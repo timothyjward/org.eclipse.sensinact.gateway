@@ -102,6 +102,9 @@ public class QueryHandler implements IQueryHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(QueryHandler.class);
 
+    /** The JSON of the providers of the results, kept with their snapshots */
+    private final JsonFragments fragments = new JsonFragments();
+
     /**
      * Default language to use for filter parsers
      */
@@ -469,8 +472,14 @@ public class QueryHandler implements IQueryHandler {
         result.statusCode = 200;
 
         ICriterion criterion = resourceSelectorFilterFactory.parseResourceSelector(query.filter.stream());
-        result.providers = executeFilter(userSession, criterion, query.linkOptions).stream()
-            .collect(toMap(ps -> ps.getName(), ps -> toSnapshotProviderDTO(ps, query.linkOptions, query.includeMetadata)));
+        final Collection<ProviderSnapshot> snapshots = executeFilter(userSession, criterion, query.linkOptions);
+        final String key = "snapshot " + query.includeMetadata + " " + safeLinkOptions(query.linkOptions);
+        final Map<String, SnapshotProviderDTO> providers = new HashMap<>(snapshots.size() * 4 / 3 + 1);
+        for (ProviderSnapshot ps : snapshots) {
+            providers.put(ps.getName(), fragments.snapshotProvider(ps, key,
+                    () -> toSnapshotProviderDTO(ps, query.linkOptions, query.includeMetadata)));
+        }
+        result.providers = providers;
 
         return result;
     }
@@ -813,57 +822,62 @@ public class QueryHandler implements IQueryHandler {
         result.statusCode = 200;
         result.providers = new ArrayList<>(providers.size());
 
+        final String key = "listing " + query.attrs + " " + safeLinkOptions(query.linkOptions);
         for (final ProviderSnapshot provider : providers) {
             provider.getServices().get(0).getResources().get(0).getValue();
-
-            final CompleteProviderDescriptionDTO providerDto = new CompleteProviderDescriptionDTO();
-            providerDto.name = provider.getName();
-
-            // Fill in resources from the admin service
-            ServiceSnapshot adminSvc = null;
-            for (ServiceSnapshot svcSnapshot : provider.getServices()) {
-                if ("admin".equals(svcSnapshot.getName())) {
-                    adminSvc = svcSnapshot;
-                    break;
-                }
-            }
-
-            if (adminSvc != null) {
-                TimedValue<?> value;
-                for (ResourceSnapshot rcSnapshot : adminSvc.getResources()) {
-                    switch (rcSnapshot.getName()) {
-                    case "icon":
-                        if (query.attrs.contains("icon") && (value = rcSnapshot.getValue()) != null) {
-                            providerDto.icon = (String) value.getValue();
-                        }
-                        break;
-
-                    case "friendlyName":
-                        if (query.attrs.contains("friendlyName") && (value = rcSnapshot.getValue()) != null) {
-                            providerDto.friendlyName = (String) value.getValue();
-                        }
-                        break;
-
-                    case "location":
-                        if ((query.attrs.isEmpty() || query.attrs.contains("location"))
-                                && (value = rcSnapshot.getValue()) != null) {
-                            providerDto.location = (GeoJsonObject) value.getValue();
-                        }
-                        break;
-
-                    default:
-                        break;
-                    }
-                }
-            }
-
-            providerDto.services = provider.getServices().stream().map(this::completeServiceDescription)
-                    .collect(Collectors.toList());
-            providerDto.linkedProviders = provider.getLinkedProviders().stream().map(Snapshot::getName).toList();
-            result.providers.add(providerDto);
+            result.providers.add(fragments.providerDescription(provider, key, () -> describeProvider(provider, query)));
         }
 
         return result;
+    }
+
+    private CompleteProviderDescriptionDTO describeProvider(final ProviderSnapshot provider,
+            final QueryDescribeDTO query) {
+        final CompleteProviderDescriptionDTO providerDto = new CompleteProviderDescriptionDTO();
+        providerDto.name = provider.getName();
+
+        // Fill in resources from the admin service
+        ServiceSnapshot adminSvc = null;
+        for (ServiceSnapshot svcSnapshot : provider.getServices()) {
+            if ("admin".equals(svcSnapshot.getName())) {
+                adminSvc = svcSnapshot;
+                break;
+            }
+        }
+
+        if (adminSvc != null) {
+            TimedValue<?> value;
+            for (ResourceSnapshot rcSnapshot : adminSvc.getResources()) {
+                switch (rcSnapshot.getName()) {
+                case "icon":
+                    if (query.attrs.contains("icon") && (value = rcSnapshot.getValue()) != null) {
+                        providerDto.icon = (String) value.getValue();
+                    }
+                    break;
+
+                case "friendlyName":
+                    if (query.attrs.contains("friendlyName") && (value = rcSnapshot.getValue()) != null) {
+                        providerDto.friendlyName = (String) value.getValue();
+                    }
+                    break;
+
+                case "location":
+                    if ((query.attrs.isEmpty() || query.attrs.contains("location"))
+                            && (value = rcSnapshot.getValue()) != null) {
+                        providerDto.location = (GeoJsonObject) value.getValue();
+                    }
+                    break;
+
+                default:
+                    break;
+                }
+            }
+        }
+
+        providerDto.services = provider.getServices().stream().map(this::completeServiceDescription)
+                .collect(Collectors.toList());
+        providerDto.linkedProviders = provider.getLinkedProviders().stream().map(Snapshot::getName).toList();
+        return providerDto;
     }
 
     /**
