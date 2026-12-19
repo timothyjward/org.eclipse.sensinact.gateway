@@ -953,13 +953,6 @@ public class SensiNactSessionImpl implements SensiNactSession {
     }
 
     /**
-     * Authorizes DESCRIBE access for the supplied resource
-     * @param sr
-     * @param service
-     * @param resource
-     * @return
-     */
-    /**
      * The READ answer of the last resource found visible, which the value filter of the twin asks for right after
      */
     private static final class ReadMemo {
@@ -982,6 +975,13 @@ public class SensiNactSessionImpl implements SensiNactSession {
         return true;
     }
 
+    /**
+     * Authorizes DESCRIBE access for the supplied resource
+     * @param sr
+     * @param service
+     * @param resource
+     * @return
+     */
     private boolean authorizeResource(ResourceSnapshot sr) {
         ServiceSnapshot ss = sr.getService();
         ProviderSnapshot ps = ss.getProvider();
