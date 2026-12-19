@@ -814,8 +814,6 @@ public class QueryHandler implements IQueryHandler {
         result.providers = new ArrayList<>(providers.size());
 
         for (final ProviderSnapshot provider : providers) {
-            provider.getServices().get(0).getResources().get(0).getValue();
-
             final CompleteProviderDescriptionDTO providerDto = new CompleteProviderDescriptionDTO();
             providerDto.name = provider.getName();
 
