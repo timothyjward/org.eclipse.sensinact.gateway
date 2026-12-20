@@ -274,4 +274,32 @@ public class ResourceSnapshotTest {
         assertEquals("M2", providerDTO.modelName);
         assertEquals(Map.of(), providerDTO.services);
     }
+
+    /**
+     * A result asked for again is the same, and follows a change of a provider
+     */
+    @Test
+    @SuppressWarnings("rawtypes")
+    void repeatedSnapshot() throws Exception {
+        for (String provider : List.of("P1", "P2", "P3")) {
+            push.pushUpdate(utils.makeDto("M1", provider, "S1", "R1", "V1", String.class)).getValue();
+        }
+        final List<ResourceSelector> request = List.of(new CompactResourceSelector(null, new Selection("M1", null, false),
+                null, new Selection("S1", null, false), null, List.of(), List.of()).toResourceSelector());
+
+        final Map first = utils.queryJson("snapshot", request, Map.class);
+        assertEquals(3, ((Map) first.get("providers")).size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals(first, utils.queryJson("snapshot", request, Map.class));
+        }
+
+        push.pushUpdate(utils.makeDto("M1", "P2", "S1", "R1", "V2", String.class)).getValue();
+        for (int i = 0; i < 3; i++) {
+            final Map changed = utils.queryJson("snapshot", request, Map.class);
+            final Map providers = (Map) changed.get("providers");
+            assertEquals(((Map) first.get("providers")).get("P1"), providers.get("P1"));
+            assertEquals("V2", ((Map) ((Map) ((Map) ((Map) ((Map) providers.get("P2")).get("services")).get("S1"))
+                    .get("resources")).get("R1")).get("value"));
+        }
+    }
 }

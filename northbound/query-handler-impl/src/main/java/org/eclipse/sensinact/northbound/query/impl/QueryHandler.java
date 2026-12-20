@@ -474,7 +474,7 @@ public class QueryHandler implements IQueryHandler {
         ICriterion criterion = resourceSelectorFilterFactory.parseResourceSelector(query.filter.stream());
         final Collection<ProviderSnapshot> snapshots = executeFilter(userSession, criterion, query.linkOptions);
         final String key = "snapshot " + query.includeMetadata + " " + safeLinkOptions(query.linkOptions);
-        final Map<String, SnapshotProviderDTO> providers = new HashMap<>(snapshots.size() * 4 / 3 + 1);
+        final Map<String, SnapshotProviderDTO> providers = fragments.providers(key, snapshots.size());
         for (ProviderSnapshot ps : snapshots) {
             providers.put(ps.getName(), fragments.snapshotProvider(ps, key,
                     () -> toSnapshotProviderDTO(ps, query.linkOptions, query.includeMetadata)));
@@ -820,9 +820,8 @@ public class QueryHandler implements IQueryHandler {
 
         final ResultDescribeProvidersDTO result = new ResultDescribeProvidersDTO();
         result.statusCode = 200;
-        result.providers = new ArrayList<>(providers.size());
-
         final String key = "listing " + query.attrs + " " + safeLinkOptions(query.linkOptions);
+        result.providers = fragments.descriptions(key, providers.size());
         for (final ProviderSnapshot provider : providers) {
             provider.getServices().get(0).getResources().get(0).getValue();
             result.providers.add(fragments.providerDescription(provider, key, () -> describeProvider(provider, query)));

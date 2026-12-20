@@ -140,6 +140,29 @@ public class DescriptionsTest {
     }
 
     /**
+     * The complete list asked for again is the same, and follows a new resource
+     */
+    @Test
+    @SuppressWarnings("rawtypes")
+    void repeatedCompleteList() throws Exception {
+        final String provider = PROVIDER + "_repeated";
+        push.pushUpdate(utils.makeDto(provider, SERVICE, RESOURCE, VALUE, Integer.class)).getValue();
+        final Map first = utils.queryJson("/", Map.class);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(first, utils.queryJson("/", Map.class));
+        }
+
+        push.pushUpdate(utils.makeDto(provider, SERVICE, "added", VALUE, Integer.class)).getValue();
+        for (int i = 0; i < 3; i++) {
+            final ResultDescribeProvidersDTO result = utils.queryJson("/", ResultDescribeProvidersDTO.class);
+            final CompleteProviderDescriptionDTO described = result.providers.stream()
+                    .filter(p -> provider.equals(p.name)).findFirst().get();
+            assertTrue(described.services.stream().filter(svc -> SERVICE.equals(svc.name))
+                    .anyMatch(svc -> svc.resources.stream().anyMatch(r -> "added".equals(r.name))));
+        }
+    }
+
+    /**
      * Check the attrs query for the <code>/sensinact/</code> endpoint: full
      * description of providers, services and resources
      */
