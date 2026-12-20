@@ -1108,4 +1108,22 @@ public class ResourceSelectorTest {
                     new ResourceSelector(List.of(exact, any), List.of()), () -> null).dataTopics());
         }
     }
+
+    @Test
+    void wholeProviders() {
+        final ProviderSelection model = new ProviderSelection(null, new Selection("m"), null, List.of(), List.of());
+        final ResourceSelection any = new ResourceSelection(null, null, List.of());
+        final ResourceSelection named = new ResourceSelection(new Selection("s"), null, List.of());
+        final ICriterion whole = new ResourceSelectorCriterion(new ResourceSelector(List.of(model), List.of(any)),
+                () -> null);
+        final ICriterion part = new ResourceSelectorCriterion(new ResourceSelector(List.of(model), List.of(named)),
+                () -> null);
+        assertTrue(whole.selectsWholeProviders());
+        assertFalse(part.selectsWholeProviders());
+        assertFalse(new ResourceSelectorCriterion(new ResourceSelector(List.of(model), List.of()), () -> null)
+                .selectsWholeProviders());
+        assertTrue(whole.and(part).selectsWholeProviders());
+        assertTrue(part.or(whole).selectsWholeProviders());
+        assertFalse(whole.negate().selectsWholeProviders());
+    }
 }

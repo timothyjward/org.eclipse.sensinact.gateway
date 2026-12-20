@@ -98,6 +98,8 @@ public class SessionAuthorizerValueReadTest {
     private final List<String> readCalls = new CopyOnWriteArrayList<>();
     /** The questions of UPDATE: the model and the target */
     private final List<String> updateCalls = new CopyOnWriteArrayList<>();
+    /** The questions asked of the pre-authorizer about resources */
+    private final List<String> preAuthCalls = new CopyOnWriteArrayList<>();
 
     private ServiceRegistration<AuthorizationEngine> registration;
 
@@ -151,6 +153,11 @@ public class SessionAuthorizerValueReadTest {
 
     private void useEngine(PreAuth readPreAuth, PreAuth updatePreAuth, boolean modelWide)
             throws InterruptedException {
+        useEngine(readPreAuth, updatePreAuth, modelWide, false);
+    }
+
+    private void useEngine(PreAuth readPreAuth, PreAuth updatePreAuth, boolean modelWide, boolean quiet)
+            throws InterruptedException {
         if (registration != null) {
             registration.unregister();
         }
@@ -158,6 +165,7 @@ public class SessionAuthorizerValueReadTest {
         properties.put("scope", "SessionAuthorizerValueReadTest");
         final Engine engine = new Engine(readPreAuth, updatePreAuth);
         engine.modelWide = modelWide;
+        engine.quiet = quiet;
         registration = context.registerService(AuthorizationEngine.class, engine, properties);
         // The session manager binds the engine dynamically and expires its sessions: wait until a new one uses it
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -257,6 +265,25 @@ public class SessionAuthorizerValueReadTest {
                 .orElseThrow();
         assertNoValue(snapshot.getResource("svc", READABLE));
         assertTrue(readCalls.isEmpty(), readCalls.toString());
+    }
+
+    @Test
+    void testWholeProviderWithModelPermission() throws Exception {
+        // A model-wide grant and a pre-authorizer with nothing to say give the provider whole, with no question
+        useEngine(PreAuth.UNKNOWN, PreAuth.UNKNOWN, true, true);
+        preAuthCalls.clear();
+        ProviderSnapshot snapshot = session().filteredSnapshot(null).stream()
+                .filter(p -> PROVIDER.equals(p.getName())).findFirst().orElseThrow();
+        assertEquals(42, snapshot.getResource("svc", READABLE).getValue().getValue());
+        assertEquals(42, snapshot.getResource("svc", HIDDEN).getValue().getValue());
+        assertTrue(readCalls.isEmpty(), readCalls.toString());
+        assertTrue(preAuthCalls.isEmpty(), preAuthCalls.toString());
+
+        // Without the grant, each resource is still checked
+        useEngine(PreAuth.UNKNOWN, PreAuth.UNKNOWN, false, true);
+        snapshot = session().filteredSnapshot(null).stream().filter(p -> PROVIDER.equals(p.getName())).findFirst()
+                .orElseThrow();
+        assertNoValue(snapshot.getResource("svc", HIDDEN));
     }
 
     /** A filter on the values, which must not tell whether the hidden value is the one it looks for */
@@ -658,6 +685,9 @@ public class SessionAuthorizerValueReadTest {
         /** When set, READ and DESCRIBE are granted on every model, and asked of the authorizer only by model */
         volatile boolean modelWide;
 
+        /** When set, the pre-authorizer says that it decides on no item */
+        volatile boolean quiet;
+
         Engine(PreAuth readPreAuth, PreAuth updatePreAuth) {
             this.readPreAuth = readPreAuth;
             this.updatePreAuth = updatePreAuth;
@@ -678,8 +708,14 @@ public class SessionAuthorizerValueReadTest {
                 }
 
                 @Override
+                public boolean decidesUnder(PermissionLevel level, String provider) {
+                    return !quiet;
+                }
+
+                @Override
                 public PreAuth preAuthResource(PermissionLevel level, String provider, String service,
                         String resource) {
+                    preAuthCalls.add(provider + "/" + service + "/" + resource);
                     return switch (level) {
                     case READ -> readPreAuth;
                     case UPDATE -> HIDDEN.equals(resource) ? updatePreAuth : PreAuth.UNKNOWN;

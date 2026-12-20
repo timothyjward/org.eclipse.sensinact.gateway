@@ -382,6 +382,31 @@ public class SensinactTwinTest {
         }
 
         @Test
+        void wholeProviders() {
+            twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
+            twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER_2);
+
+            // The provider given whole keeps the resources and values that the other filters reject
+            List<ProviderSnapshot> list = twinImpl.filteredSnapshot(null, p -> p.getName().startsWith(TEST_PROVIDER),
+                    s -> false, r -> false, EnumSet.noneOf(SnapshotOption.class), r -> false,
+                    p -> TEST_PROVIDER.equals(p.getName()));
+            assertEquals(Set.of(TEST_PROVIDER, TEST_PROVIDER_2),
+                    list.stream().map(ProviderSnapshot::getName).collect(Collectors.toSet()));
+            for (ProviderSnapshot ps : list) {
+                if (TEST_PROVIDER.equals(ps.getName())) {
+                    assertNotNull(ps.getResource(TEST_SERVICE, TEST_RESOURCE));
+                } else {
+                    assertTrue(ps.getServices().isEmpty());
+                }
+            }
+
+            // The whole filter is not asked about the providers that the provider filter rejects
+            list = twinImpl.filteredSnapshot(null, p -> false, null, null, EnumSet.noneOf(SnapshotOption.class),
+                    null, p -> true);
+            assertTrue(list.isEmpty());
+        }
+
+        @Test
         void simpleProviderNameFilter() {
             twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
 

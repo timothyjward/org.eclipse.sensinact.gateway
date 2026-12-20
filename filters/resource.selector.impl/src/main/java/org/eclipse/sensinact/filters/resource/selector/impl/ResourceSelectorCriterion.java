@@ -190,6 +190,12 @@ public class ResourceSelectorCriterion implements ICriterion {
     }
 
     @Override
+    public boolean selectsWholeProviders() {
+        // A resource selection with no name, outside of the providers, accepts every service and resource
+        return rs.resources().stream().anyMatch(r -> r.service() == null && r.resource() == null);
+    }
+
+    @Override
     public Predicate<ProviderSnapshot> getProviderFilter() {
         return providerFilter == ALWAYS ? null : providerFilter;
     }

@@ -69,4 +69,16 @@ public interface PreAuthorizer {
      * @return
      */
     PreAuth preAuthResource(PermissionLevel level, String provider, String service, String resource);
+
+    /**
+     * Whether this pre-authorizer can answer something else than {@link PreAuth#UNKNOWN} for the provider or an item
+     * under it, at the given level. When it cannot, the authorizer alone decides on all of them.
+     *
+     * @param level    the permission level
+     * @param provider the name of the provider
+     * @return <code>false</code> only if every answer for the provider and its items is {@link PreAuth#UNKNOWN}
+     */
+    default boolean decidesUnder(PermissionLevel level, String provider) {
+        return true;
+    }
 }

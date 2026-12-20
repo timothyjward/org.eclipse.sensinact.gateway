@@ -348,6 +348,14 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
             Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
             Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> snapshotOptions,
             Predicate<ResourceSnapshot> valueFilter) {
+        return filteredSnapshot(geoFilter, providerFilter, svcFilter, rcFilter, snapshotOptions, valueFilter, null);
+    }
+
+    @Override
+    public List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
+            Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
+            Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> snapshotOptions,
+            Predicate<ResourceSnapshot> valueFilter, Predicate<ProviderSnapshot> wholeFilter) {
 
         final Instant snapshotTime = Instant.now();
         final long modelGeneration = nexusImpl.getModelGeneration();
@@ -356,9 +364,10 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
 
         final List<ProviderSnapshot> result = new ArrayList<>();
         for (Provider provider : nexusImpl.getProviders()) {
+            ProviderSnapshotImpl bare = null;
             if (providerFilter != null || geoFilter != null) {
                 // The provider filter is given a snapshot without services, as documented
-                final ProviderSnapshotImpl bare = new ProviderSnapshotImpl(provider, snapshotTime);
+                bare = new ProviderSnapshotImpl(provider, snapshotTime);
                 if (providerFilter != null && !providerFilter.test(bare)) {
                     continue;
                 }
@@ -366,8 +375,16 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
                     continue;
                 }
             }
-            result.add(select(fullSnapshot(provider, modelGeneration), provider, svcFilter, rcFilter, valueFilter,
-                    links && !provider.getLinkedProviders().isEmpty() ? snapshotOptions : null, snapshotTime));
+            final boolean linked = links && !provider.getLinkedProviders().isEmpty();
+            final ProviderSnapshotImpl full = fullSnapshot(provider, modelGeneration);
+            // A provider given whole is its full snapshot, unless links must be added to a copy
+            if (!linked && wholeFilter != null
+                    && wholeFilter.test(bare != null ? bare : new ProviderSnapshotImpl(provider, snapshotTime))) {
+                result.add(full);
+            } else {
+                result.add(select(full, provider, svcFilter, rcFilter, valueFilter, linked ? snapshotOptions : null,
+                        snapshotTime));
+            }
         }
         return result;
     }

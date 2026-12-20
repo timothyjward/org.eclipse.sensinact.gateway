@@ -275,6 +275,12 @@ class AndCriterion extends CombinationCriterion {
     }
 
     @Override
+    public boolean selectsWholeProviders() {
+        // The services and resources of the two are combined with OR in both cases
+        return a.selectsWholeProviders() || b.selectsWholeProviders();
+    }
+
+    @Override
     public Predicate<ProviderSnapshot> getProviderFilter() {
         return and(ICriterion::getProviderFilter);
     }
@@ -329,6 +335,12 @@ class OrCriterion extends CombinationCriterion {
                 return (a,b) -> thisFilter.test(a, b) || thatFilter.test(a, b);
             }
         }
+    }
+
+    @Override
+    public boolean selectsWholeProviders() {
+        // The services and resources of the two are combined with OR in both cases
+        return a.selectsWholeProviders() || b.selectsWholeProviders();
     }
 
     @Override

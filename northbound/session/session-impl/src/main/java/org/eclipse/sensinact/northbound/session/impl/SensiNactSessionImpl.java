@@ -718,13 +718,18 @@ public class SensiNactSessionImpl implements SensiNactSession {
         final Predicate<ResourceSnapshot> resource = r -> visibleAndRead(r, memo, grants);
         final Predicate<ResourceSnapshot> values = r -> r == memo.last ? memo.read
                 : canReadValue(r.getService().getProvider(), r.getService(), r, grants);
+        // A provider that the model grants cover entirely, and on which the pre-authorizer has nothing to say, is
+        // visible and readable whole
+        final Predicate<ProviderSnapshot> whole = ps -> grants.has(DESCRIBE, ps) && grants.has(READ, ps)
+                && !preAuthorizer.decidesUnder(DESCRIBE, ps.getName())
+                && !preAuthorizer.decidesUnder(READ, ps.getName());
 
         Promise<List<ProviderSnapshot>> snapshots;
         if (filter == null) {
             snapshots = thread.execute(getCommand((m) -> safeProviderSnapshots(m, m.filteredSnapshot(null,
                     ps -> grants.has(DESCRIBE, ps) || authorizeProvider(m, ps, false),
                     ss -> grants.has(DESCRIBE, ss.getProvider()) || authorizeService(m, ss), resource,
-                    snapshotOptions, values)), Function.identity(), null));
+                    snapshotOptions, values, whole)), Function.identity(), null));
             if(waitForGateway) {
                 safeGetValue(snapshots);
             }
@@ -733,6 +738,7 @@ public class SensiNactSessionImpl implements SensiNactSession {
             Predicate<ProviderSnapshot> pf = filter.getProviderFilter();
             Predicate<ServiceSnapshot> sf = filter.getServiceFilter();
             Predicate<ResourceSnapshot> rf = filter.getResourceFilter();
+            Predicate<ProviderSnapshot> wholeProviders = filter.selectsWholeProviders() ? whole : null;
             snapshots = thread.execute(getCommand((m) -> {
                 // The authorizer is given the twin objects, which have the descendants: the snapshots have none yet
                 Predicate<ProviderSnapshot> provider = ps -> (grants.has(DESCRIBE, ps)
@@ -743,7 +749,7 @@ public class SensiNactSessionImpl implements SensiNactSession {
                 // filter reads: testing the filter first spares the authorization of the items it drops
                 return safeProviderSnapshots(m, m.filteredSnapshot(location, pf == null ? provider : pf.and(provider),
                         sf == null ? service : sf.and(service), rf == null ? resource : rf.and(resource), snapshotOptions,
-                        values));
+                        values, wholeProviders));
             }, Function.identity(), null)); // values withheld before the value filter, which must not see them
             if(waitForGateway) {
                 safeGetValue(snapshots);

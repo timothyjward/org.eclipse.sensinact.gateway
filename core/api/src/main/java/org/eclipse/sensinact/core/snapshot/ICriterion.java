@@ -67,6 +67,16 @@ public interface ICriterion {
     ResourceValueFilter getResourceValueFilter();
 
     /**
+     * Whether the service and resource filters accept every service and resource of the providers that the provider
+     * and location filters accept, which lets the twin give such a provider whole without testing them
+     *
+     * @return <code>true</code> if the accepted providers are selected whole
+     */
+    default boolean selectsWholeProviders() {
+        return false;
+    }
+
+    /**
      * Combine this filter with another filter as a logical AND
      *
      * <p>

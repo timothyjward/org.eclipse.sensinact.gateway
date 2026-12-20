@@ -240,6 +240,28 @@ public interface SensinactDigitalTwin extends CommandScoped {
             Predicate<ResourceSnapshot> valueFilter);
 
     /**
+     * Returns a (filtered) snapshot of the model, as
+     * {@link #filteredSnapshot(BiPredicate, Predicate, Predicate, Predicate, EnumSet, Predicate)} does, giving whole
+     * the providers that the whole filter accepts.
+     *
+     * @param geoFilter      Provider location filter
+     * @param providerFilter Provider filter (without services)
+     * @param svcFilter      Service filter (without resources)
+     * @param rcFilter       Resource filter (without values)
+     * @param options        The options for generating the snapshots
+     * @param valueFilter    Tested on each resource that the resource filter accepts: a resource it rejects is given
+     *                       with no value, as if never set. All values are given when <code>null</code>
+     * @param wholeFilter    Tested on each provider that the provider and location filters accept (without
+     *                       services): a provider it accepts is given whole, with all its values, without testing the
+     *                       service, resource and value filters. No provider is given whole when <code>null</code>
+     * @return The filtered snapshot
+     */
+    List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
+            Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
+            Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> options,
+            Predicate<ResourceSnapshot> valueFilter, Predicate<ProviderSnapshot> wholeFilter);
+
+    /**
      * Returns the snapshot of the provider with the given name.
      * Equivalent to calling {@link #snapshotProvider(String, EnumSet)}.
      *
