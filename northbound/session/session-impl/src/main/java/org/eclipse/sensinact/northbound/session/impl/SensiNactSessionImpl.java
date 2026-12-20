@@ -25,8 +25,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -743,10 +745,15 @@ public class SensiNactSessionImpl implements SensiNactSession {
                 // Ensure that we don't block the gateway callback thread with a callback that
                 // must be executed outside the gateway thread
                 snapshots = promiseFactory.resolvedWith(snapshots);
-                snapshots = snapshots.map(l -> l.stream()
-                    .filter(p -> rcFilter.test(p, p.getServices().stream()
-                            .flatMap(s -> s.getResources().stream()).toList()))
-                    .toList());
+                snapshots = snapshots.map(l -> {
+                    final List<ProviderSnapshot> kept = new ArrayList<>(l.size());
+                    for (ProviderSnapshot p : l) {
+                        if (rcFilter.test(p, new ResourcesOf(p))) {
+                            kept.add(p);
+                        }
+                    }
+                    return Collections.unmodifiableList(kept);
+                });
             }
         }
         return snapshots;
@@ -933,6 +940,40 @@ public class SensiNactSessionImpl implements SensiNactSession {
         }
         return new ImmutableProviderSnapshot(ps.getModelPackageUri(), ps.getModelName(), ps.getName(),
                 ps.getSnapshotTime(), services, ps.getLinkedProviders());
+    }
+
+    /**
+     * The resources of all the services of a provider, listed only if the value filter reads them: most filters
+     * look at the provider alone
+     */
+    private static final class ResourcesOf extends AbstractList<ResourceSnapshot> {
+        private final ProviderSnapshot provider;
+        private List<ResourceSnapshot> resources;
+
+        ResourcesOf(ProviderSnapshot provider) {
+            this.provider = provider;
+        }
+
+        private List<ResourceSnapshot> resources() {
+            if (resources == null) {
+                final List<ResourceSnapshot> all = new ArrayList<>();
+                for (ServiceSnapshot service : provider.getServices()) {
+                    all.addAll(service.getResources());
+                }
+                resources = all;
+            }
+            return resources;
+        }
+
+        @Override
+        public ResourceSnapshot get(int index) {
+            return resources().get(index);
+        }
+
+        @Override
+        public int size() {
+            return resources().size();
+        }
     }
 
     /** By names, like {@link #authorizeResource}: a snapshot has no twin object. Actions have no value. */
