@@ -15,10 +15,12 @@ package org.eclipse.sensinact.core.snapshot;
 import static java.util.stream.Collectors.toList;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -209,6 +211,36 @@ abstract class CombinationCriterion implements ICriterion {
         }
     }
 
+    /**
+     * Names that both criteria can accept, <code>null</code> standing for any name
+     */
+    protected Set<String> bothNames(Function<ICriterion, Set<String>> f) {
+        final Set<String> these = f.apply(a);
+        final Set<String> those = f.apply(b);
+        if (these == null) {
+            return those;
+        } else if (those == null) {
+            return these;
+        }
+        final Set<String> names = new HashSet<>(these);
+        names.retainAll(those);
+        return Set.copyOf(names);
+    }
+
+    /**
+     * Names that either criterion can accept, <code>null</code> standing for any name
+     */
+    protected Set<String> eitherNames(Function<ICriterion, Set<String>> f) {
+        final Set<String> these = f.apply(a);
+        final Set<String> those = f.apply(b);
+        if (these == null || those == null) {
+            return null;
+        }
+        final Set<String> names = new HashSet<>(these);
+        names.addAll(those);
+        return Set.copyOf(names);
+    }
+
     protected <T> Predicate<T> or(Function<ICriterion, Predicate<T>> f) {
         Predicate<T> thisFilter = f.apply(a);
         if(thisFilter == null) {
@@ -275,6 +307,16 @@ class AndCriterion extends CombinationCriterion {
     }
 
     @Override
+    public Set<String> getModelNames() {
+        return bothNames(ICriterion::getModelNames);
+    }
+
+    @Override
+    public Set<String> getProviderNames() {
+        return bothNames(ICriterion::getProviderNames);
+    }
+
+    @Override
     public Predicate<ProviderSnapshot> getProviderFilter() {
         return and(ICriterion::getProviderFilter);
     }
@@ -329,6 +371,16 @@ class OrCriterion extends CombinationCriterion {
                 return (a,b) -> thisFilter.test(a, b) || thatFilter.test(a, b);
             }
         }
+    }
+
+    @Override
+    public Set<String> getModelNames() {
+        return eitherNames(ICriterion::getModelNames);
+    }
+
+    @Override
+    public Set<String> getProviderNames() {
+        return eitherNames(ICriterion::getProviderNames);
     }
 
     @Override

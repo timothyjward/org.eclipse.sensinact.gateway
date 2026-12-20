@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.AbstractMap;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -105,6 +106,12 @@ public class ModelNexus {
     private final Supplier<NotificationAccumulator> notificationAccumulator;
 
     private final Map<String, Provider> providers = new HashMap<>();
+
+    /**
+     * The providers of each model, by name of model then by name of provider: a snapshot of the providers of a
+     * model then skips the others
+     */
+    private final Map<String, Map<String, Provider>> providersByModel = new HashMap<>();
 
     /**
      * The reverse mapping of child providers to parent providers
@@ -217,7 +224,7 @@ public class ModelNexus {
                         Provider provider = (Provider) e;
                         EClass eClass = provider.eClass();
                         registerModel(eClass, Instant.ofEpochMilli(resource.getTimeStamp()), true);
-                        providers.put(provider.getId(), provider);
+                        putProvider(provider.getId(), provider);
                     });
                 }
                 resource.getContents().clear();
@@ -659,7 +666,7 @@ public class ModelNexus {
             createAdminServiceForProvider(provider, timestamp);
         }
 
-        providers.put(providerName, provider);
+        putProvider(providerName, provider);
 
         return provider;
     }
@@ -755,6 +762,53 @@ public class ModelNexus {
     }
 
     /**
+     * Lists the known providers of the given models
+     *
+     * @param modelNames the names of the models
+     * @return the providers of these models
+     */
+    public Collection<Provider> getProviders(Set<String> modelNames) {
+        if (modelNames.size() == 1) {
+            final Map<String, Provider> ofModel = providersByModel.get(modelNames.iterator().next());
+            return ofModel == null ? List.of() : Collections.unmodifiableCollection(ofModel.values());
+        }
+        final List<Provider> result = new ArrayList<>();
+        for (String modelName : modelNames) {
+            final Map<String, Provider> ofModel = providersByModel.get(modelName);
+            if (ofModel != null) {
+                result.addAll(ofModel.values());
+            }
+        }
+        return result;
+    }
+
+    private Provider putProvider(String name, Provider provider) {
+        final Provider replaced = providers.put(name, provider);
+        if (replaced != null) {
+            unindex(name, replaced);
+        }
+        providersByModel.computeIfAbsent(EMFUtil.getModelName(provider.eClass()), k -> new LinkedHashMap<>())
+                .put(name, provider);
+        return replaced;
+    }
+
+    private Provider removeProvider(String name) {
+        final Provider removed = providers.remove(name);
+        if (removed != null) {
+            unindex(name, removed);
+        }
+        return removed;
+    }
+
+    private void unindex(String name, Provider provider) {
+        final String modelName = EMFUtil.getModelName(provider.eClass());
+        final Map<String, Provider> ofModel = providersByModel.get(modelName);
+        if (ofModel != null && ofModel.remove(name) != null && ofModel.isEmpty()) {
+            providersByModel.remove(modelName);
+        }
+    }
+
+    /**
      * Lists know providers
      */
     public List<Provider> getProviders(String modelPackageUri, String model) {
@@ -763,7 +817,8 @@ public class ModelNexus {
 
     private List<Provider> getProviders(EClass model) {
         // Don't use isInstance as subtypes have a different model
-        return providers.values().stream().filter(p -> p.eClass().equals(model)).collect(Collectors.toList());
+        return providersByModel.getOrDefault(EMFUtil.getModelName(model), Map.of()).values().stream()
+                .filter(p -> p.eClass().equals(model)).collect(Collectors.toList());
     }
 
     protected EAttribute createMandatoryResource(EClass service, String resource, Class<?> type, Instant timestamp,
@@ -1478,7 +1533,7 @@ public class ModelNexus {
             }
             childToParents.remove(name);
         }
-        Provider p = providers.remove(name);
+        Provider p = removeProvider(name);
         List<Provider> linked = Optional.<List<Provider>>ofNullable(p.getLinkedProviders()).orElse(List.of());
 
         for (Provider provider : linked) {
@@ -1522,7 +1577,7 @@ public class ModelNexus {
         EMFCompareUtil.compareAndSet(provider, original, notificationAccumulator.get());
 
         // Replace the stored provider last, to keep it if its replacement is refused
-        Provider replaced = providers.put(id, original);
+        Provider replaced = putProvider(id, original);
         if (replaced != original) {
             for (String parent : childToParents.getOrDefault(id, Set.of())) {
                 Collections.replaceAll(providers.get(parent).getLinkedProviders(), replaced, original);

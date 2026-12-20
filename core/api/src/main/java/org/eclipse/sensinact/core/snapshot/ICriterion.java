@@ -13,6 +13,7 @@
 package org.eclipse.sensinact.core.snapshot;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
@@ -65,6 +66,26 @@ public interface ICriterion {
      * This filter will be executed on the snapshot, outside of the gateway thread
      */
     ResourceValueFilter getResourceValueFilter();
+
+    /**
+     * The names of the models of the providers that this criterion can accept, which lets the twin skip the
+     * providers of other models without testing them. The provider filter is still tested on the others.
+     *
+     * @return the names of the models, or <code>null</code> if a provider of any model can be accepted
+     */
+    default Set<String> getModelNames() {
+        return null;
+    }
+
+    /**
+     * The names of the providers that this criterion can accept, which lets the twin look them up rather than test
+     * every provider. The provider filter is still tested on them.
+     *
+     * @return the names of the providers, or <code>null</code> if a provider of any name can be accepted
+     */
+    default Set<String> getProviderNames() {
+        return null;
+    }
 
     /**
      * Combine this filter with another filter as a logical AND

@@ -75,6 +75,22 @@ public record Selection(
     }
 
     /**
+     * The names that this selection can match, when there are a known number of them
+     *
+     * @return the names, or <code>null</code> if the selection can match names that cannot be listed
+     */
+    public Set<String> names() {
+        if (negate) {
+            return null;
+        }
+        return switch (type) {
+            case EXACT -> Set.of(value);
+            case REGEX -> literalAlternation(value);
+            default -> null;
+        };
+    }
+
+    /**
      * Alternatives made only of characters that are literals in a regex, joined by <code>|</code>, optionally in
      * one group
      */

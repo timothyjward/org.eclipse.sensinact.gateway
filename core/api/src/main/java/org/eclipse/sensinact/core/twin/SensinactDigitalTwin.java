@@ -15,6 +15,7 @@ package org.eclipse.sensinact.core.twin;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
@@ -213,6 +214,25 @@ public interface SensinactDigitalTwin extends CommandScoped {
     List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
             Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
             Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> options);
+
+    /**
+     * Returns a (filtered) snapshot of the model, as
+     * {@link #filteredSnapshot(BiPredicate, Predicate, Predicate, Predicate, EnumSet)} does, looking only at the
+     * providers of the given models and names: the others are skipped without testing the filters.
+     *
+     * @param modelNames     The names of the models of the providers to look at, all models when <code>null</code>
+     * @param providerNames  The names of the providers to look at, all providers when <code>null</code>
+     * @param geoFilter      Provider location filter
+     * @param providerFilter Provider filter (without services)
+     * @param svcFilter      Service filter (without resources)
+     * @param rcFilter       Resource filter (without values)
+     * @param options        The options for generating the snapshots
+     * @return The filtered snapshot
+     */
+    List<ProviderSnapshot> filteredSnapshot(Set<String> modelNames, Set<String> providerNames,
+            BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter, Predicate<ProviderSnapshot> providerFilter,
+            Predicate<ServiceSnapshot> svcFilter, Predicate<ResourceSnapshot> rcFilter,
+            EnumSet<SnapshotOption> options);
 
     /**
      * Returns the snapshot of the provider with the given name.

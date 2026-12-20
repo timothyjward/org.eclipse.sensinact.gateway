@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
@@ -726,14 +727,17 @@ public class SensiNactSessionImpl implements SensiNactSession {
             Predicate<ProviderSnapshot> pf = filter.getProviderFilter();
             Predicate<ServiceSnapshot> sf = filter.getServiceFilter();
             Predicate<ResourceSnapshot> rf = filter.getResourceFilter();
+            Set<String> modelNames = filter.getModelNames();
+            Set<String> providerNames = filter.getProviderNames();
             snapshots = thread.execute(getCommand((m) -> {
                 // The authorizer is given the twin objects, which have the descendants: the snapshots have none yet
                 Predicate<ProviderSnapshot> provider = ps -> authorizeProvider(m, ps, location != null);
                 Predicate<ServiceSnapshot> service = ss -> authorizeService(m, ss);
                 // An item is returned only if both the filter and the authorization accept it, whatever the
                 // filter reads: testing the filter first spares the authorization of the items it drops
-                return safeProviderSnapshots(m, m.filteredSnapshot(location, pf == null ? provider : pf.and(provider),
-                        sf == null ? service : sf.and(service), rf == null ? resource : rf.and(resource), snapshotOptions));
+                return safeProviderSnapshots(m, m.filteredSnapshot(modelNames, providerNames, location,
+                        pf == null ? provider : pf.and(provider), sf == null ? service : sf.and(service),
+                        rf == null ? resource : rf.and(resource), snapshotOptions));
             }, this::withholdUnreadValues, null)); // before the value filter, which must not see unread values
             if(waitForGateway) {
                 safeGetValue(snapshots);

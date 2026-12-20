@@ -379,6 +379,36 @@ public class SensinactTwinTest {
                     ss.getResource(TEST_ACTION_RESOURCE).getArguments());
         }
 
+        private Set<String> names(Set<String> modelNames, Set<String> providerNames,
+                Predicate<ProviderSnapshot> providerFilter) {
+            return twinImpl.filteredSnapshot(modelNames, providerNames, null, providerFilter, null, null,
+                    EnumSet.noneOf(SnapshotOption.class)).stream().map(ProviderSnapshot::getName)
+                    .collect(Collectors.toSet());
+        }
+
+        @Test
+        void namedModelsAndProviders() {
+            twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);
+            SensinactEMFProvider provider2 = twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER_2);
+            twinImpl.createProvider(TEST_MODEL_WITH_METADATA, "other");
+
+            assertEquals(Set.of(TEST_PROVIDER, TEST_PROVIDER_2), names(Set.of(TEST_MODEL), null, null));
+            assertEquals(Set.of(TEST_PROVIDER, TEST_PROVIDER_2, "other"),
+                    names(Set.of(TEST_MODEL, TEST_MODEL_WITH_METADATA), null, null));
+            assertEquals(Set.of(TEST_PROVIDER_2, "other"), names(null, Set.of(TEST_PROVIDER_2, "other", "missing"), null));
+            assertEquals(Set.of("other"), names(Set.of(TEST_MODEL_WITH_METADATA), Set.of(TEST_PROVIDER, "other"), null));
+            assertEquals(Set.of(), names(Set.of("unknown"), null, null));
+
+            // The filters are still tested on the providers looked at
+            assertEquals(Set.of(TEST_PROVIDER), names(Set.of(TEST_MODEL), null, p -> TEST_PROVIDER.equals(p.getName())));
+
+            // A deleted provider leaves its model
+            provider2.delete();
+            assertEquals(Set.of(TEST_PROVIDER), names(Set.of(TEST_MODEL), null, null));
+            twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER_2);
+            assertEquals(Set.of(TEST_PROVIDER, TEST_PROVIDER_2), names(Set.of(TEST_MODEL), null, null));
+        }
+
         @Test
         void simpleProviderNameFilter() {
             twinImpl.createProvider(TEST_MODEL, TEST_PROVIDER);

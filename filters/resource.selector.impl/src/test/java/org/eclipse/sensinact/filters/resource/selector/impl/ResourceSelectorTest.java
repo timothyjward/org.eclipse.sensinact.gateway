@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.eclipse.sensinact.core.model.ResourceType;
@@ -40,6 +41,7 @@ import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector;
 import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ProviderSelection;
 import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ResourceSelection;
 import org.eclipse.sensinact.filters.resource.selector.api.Selection;
+import org.eclipse.sensinact.filters.resource.selector.api.Selection.MatchType;
 import org.eclipse.sensinact.filters.resource.selector.api.ValueSelection;
 import org.eclipse.sensinact.filters.resource.selector.api.ValueSelection.CheckType;
 import org.eclipse.sensinact.filters.resource.selector.api.ValueSelection.OperationType;
@@ -1106,6 +1108,56 @@ public class ResourceSelectorTest {
                     new ResourceSelector(List.of(exact, exact), List.of()), () -> null).dataTopics());
             assertEquals(List.of("DATA/+/+/+/+"), new ResourceSelectorCriterion(
                     new ResourceSelector(List.of(exact, any), List.of()), () -> null).dataTopics());
+        }
+    }
+
+    @Nested
+    class NameTests {
+
+        private ProviderSelection selection(Selection model, Selection provider) {
+            return new ProviderSelection(null, model, provider, List.of(), List.of());
+        }
+
+        private ICriterion criterion(ProviderSelection... selections) {
+            return new ResourceSelectorCriterion(new ResourceSelector(List.of(selections), List.of()), () -> null);
+        }
+
+        @Test
+        void namesOfOneSelection() {
+            final ICriterion c = criterion(selection(new Selection("m"), new Selection("(p1|p2)", MatchType.REGEX, false)));
+            assertEquals(Set.of("m"), c.getModelNames());
+            assertEquals(Set.of("p1", "p2"), c.getProviderNames());
+        }
+
+        @Test
+        void namesOfAllTheSelections() {
+            final ICriterion c = criterion(selection(new Selection("m1"), null), selection(new Selection("m2"), null));
+            assertEquals(Set.of("m1", "m2"), c.getModelNames());
+            assertNull(c.getProviderNames());
+        }
+
+        @Test
+        void noNamesWhenOneSelectionCanMatchAny() {
+            final ICriterion c = criterion(selection(new Selection("m1"), null),
+                    selection(new Selection("m.*", MatchType.REGEX, false), null));
+            assertNull(c.getModelNames());
+            assertNull(new ResourceSelectorCriterion(makeBasicResourceSelector(null, null, "s", "r"), () -> null)
+                    .getModelNames());
+            assertNull(new ResourceSelectorCriterion(new ResourceSelector(List.of(), List.of()), () -> null)
+                    .getModelNames());
+        }
+
+        @Test
+        void namesOfCombinedCriteria() {
+            final ICriterion m1 = criterion(selection(new Selection("(m1|m2)", MatchType.REGEX, false), null));
+            final ICriterion m2 = criterion(selection(new Selection("(m2|m3)", MatchType.REGEX, false), null));
+            final ICriterion any = criterion(selection(null, new Selection("p")));
+            assertEquals(Set.of("m2"), m1.and(m2).getModelNames());
+            assertEquals(Set.of("m1", "m2"), m1.and(any).getModelNames());
+            assertEquals(Set.of("m1", "m2", "m3"), m1.or(m2).getModelNames());
+            assertNull(m1.or(any).getModelNames());
+            assertNull(m1.negate().getModelNames());
+            assertEquals(Set.of("p"), m1.and(any).getProviderNames());
         }
     }
 }

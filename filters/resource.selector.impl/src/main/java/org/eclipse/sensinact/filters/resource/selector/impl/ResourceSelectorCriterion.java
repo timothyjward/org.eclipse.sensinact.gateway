@@ -12,6 +12,7 @@
 **********************************************************************/
 package org.eclipse.sensinact.filters.resource.selector.impl;
 
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +34,7 @@ import org.eclipse.sensinact.core.snapshot.ResourceValueFilter;
 import org.eclipse.sensinact.core.snapshot.ServiceSnapshot;
 import org.eclipse.sensinact.filters.location.api.LocationMatchFactory;
 import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector;
+import org.eclipse.sensinact.filters.resource.selector.api.ResourceSelector.ProviderSelection;
 import org.eclipse.sensinact.filters.resource.selector.api.Selection;
 import org.eclipse.sensinact.gateway.geojson.GeoJsonObject;
 import org.slf4j.Logger;
@@ -71,6 +73,9 @@ public class ResourceSelectorCriterion implements ICriterion {
      */
     private BiPredicate<ProviderSnapshot, GeoJsonObject> locationFilter;
 
+    private final Set<String> modelNames;
+    private final Set<String> providerNames;
+
     public ResourceSelectorCriterion(ResourceSelector rs, Supplier<LocationMatchFactory> lmfSupplier) {
         this.rs = rs;
         this.getCurrentMatchFactory = lmfSupplier;
@@ -101,6 +106,28 @@ public class ResourceSelectorCriterion implements ICriterion {
 
         this.valueFilter = (p, rl) -> providerSelections.stream()
                 .anyMatch(ps -> ps.resourceValueFilter().test(p, rl));
+
+        this.modelNames = names(rs, ProviderSelection::model);
+        this.providerNames = names(rs, ProviderSelection::provider);
+    }
+
+    /**
+     * The names that the provider selections can match, <code>null</code> if one of them can match any name
+     */
+    private static Set<String> names(ResourceSelector rs, Function<ProviderSelection, Selection> selection) {
+        if (rs.providers().isEmpty()) {
+            return null;
+        }
+        final Set<String> names = new HashSet<>();
+        for (ProviderSelection ps : rs.providers()) {
+            final Selection s = selection.apply(ps);
+            final Set<String> matched = s == null ? null : s.names();
+            if (matched == null) {
+                return null;
+            }
+            names.addAll(matched);
+        }
+        return Set.copyOf(names);
     }
 
     static <T> Predicate<T> fromSelection(Function<T,String> nameExtractor, Selection s) {
@@ -187,6 +214,16 @@ public class ResourceSelectorCriterion implements ICriterion {
             return getLocationFilter();
         }
         return filter == BI_ALWAYS ? null : filter;
+    }
+
+    @Override
+    public Set<String> getModelNames() {
+        return modelNames;
+    }
+
+    @Override
+    public Set<String> getProviderNames() {
+        return providerNames;
     }
 
     @Override

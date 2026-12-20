@@ -13,10 +13,13 @@
 package org.eclipse.sensinact.core.twin.impl;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
@@ -337,11 +340,19 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
     public List<ProviderSnapshot> filteredSnapshot(BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter,
             Predicate<ProviderSnapshot> providerFilter, Predicate<ServiceSnapshot> svcFilter,
             Predicate<ResourceSnapshot> rcFilter, EnumSet<SnapshotOption> snapshotOptions) {
+        return filteredSnapshot(null, null, geoFilter, providerFilter, svcFilter, rcFilter, snapshotOptions);
+    }
+
+    @Override
+    public List<ProviderSnapshot> filteredSnapshot(Set<String> modelNames, Set<String> providerNames,
+            BiPredicate<ProviderSnapshot, GeoJsonObject> geoFilter, Predicate<ProviderSnapshot> providerFilter,
+            Predicate<ServiceSnapshot> svcFilter, Predicate<ResourceSnapshot> rcFilter,
+            EnumSet<SnapshotOption> snapshotOptions) {
 
         final Instant snapshotTime = Instant.now();
 
         // Filter providers with their API model
-        Stream<ProviderSnapshotImpl> providersStream = nexusImpl.getProviders().stream()
+        Stream<ProviderSnapshotImpl> providersStream = candidates(modelNames, providerNames).stream()
                 .map(p -> new ProviderSnapshotImpl(p, snapshotTime));
         if (providerFilter != null) {
             providersStream = providersStream.filter(providerFilter);
@@ -363,6 +374,25 @@ public class SensinactDigitalTwinImpl extends CommandScopedImpl implements Sensi
         });
 
         return providersStream.collect(Collectors.toList());
+    }
+
+    /**
+     * The providers that a snapshot looks at: those of the given names and models, all of them when no name or model
+     * is given
+     */
+    private Collection<Provider> candidates(Set<String> modelNames, Set<String> providerNames) {
+        if (providerNames != null) {
+            final List<Provider> named = new ArrayList<>(providerNames.size());
+            for (String name : providerNames) {
+                final Provider provider = nexusImpl.getProvider(name);
+                if (provider != null
+                        && (modelNames == null || modelNames.contains(EMFUtil.getModelName(provider.eClass())))) {
+                    named.add(provider);
+                }
+            }
+            return named;
+        }
+        return modelNames == null ? nexusImpl.getProviders() : nexusImpl.getProviders(modelNames);
     }
 
     private void snapshotServicesAndResources(Predicate<ServiceSnapshot> svcFilter,

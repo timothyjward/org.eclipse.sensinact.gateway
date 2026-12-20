@@ -13,15 +13,18 @@
 package org.eclipse.sensinact.gateway.filters.resource.selector.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import org.eclipse.sensinact.filters.resource.selector.api.Selection;
 import org.eclipse.sensinact.filters.resource.selector.api.Selection.MatchType;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -51,5 +54,23 @@ public class SelectionTest {
     void invalidRegexStillFails(String regex) {
         assertThrows(PatternSyntaxException.class,
                 () -> new Selection(regex, MatchType.REGEX, false).asPredicate());
+    }
+
+    @Test
+    void namesOfAListedSelection() {
+        assertEquals(Set.of("a"), new Selection("a").names());
+        assertEquals(Set.of("a", "b"), new Selection("(a|b)", MatchType.REGEX, false).names());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a*", "stop-000[12]", "(?i)a" })
+    void noNamesForAPattern(String regex) {
+        assertNull(new Selection(regex, MatchType.REGEX, false).names());
+        assertNull(new Selection(regex, MatchType.REGEX_REGION, false).names());
+    }
+
+    @Test
+    void noNamesWhenNegated() {
+        assertNull(new Selection("a", MatchType.EXACT, true).names());
     }
 }
