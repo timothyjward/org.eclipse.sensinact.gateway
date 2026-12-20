@@ -14,8 +14,12 @@ package org.eclipse.sensinact.gateway.filters.jts.geometry;
 
 import static java.util.stream.Collectors.toList;
 
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -33,6 +37,7 @@ import org.eclipse.sensinact.gateway.geojson.Point;
 import org.eclipse.sensinact.gateway.geojson.Polygon;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.CoordinateSequence;
+import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LinearRing;
@@ -59,6 +64,12 @@ public class JtsLocationMatchFactory implements LocationMatchFactory {
     private static final double EARTH_RADIUS_METRES = 6_371_000d;
 
     private static final double RADS_TO_DEGS = 180 / Math.PI;
+
+    /**
+     * The DE-9IM pattern of a location within the target: neither its interior nor its boundary meets the exterior
+     * of the target
+     */
+    private static final String WITHIN = "**F**F***";
 
     /**
      * We use WGS84 coordinates with a precision of 9 decimal places to ensure good accuracy throughout
@@ -171,6 +182,74 @@ public class JtsLocationMatchFactory implements LocationMatchFactory {
         return jtsTarget.buffer(angular_dist_degs);
     }
 
+    /**
+     * The geometries of the locations already converted, by identity: a location is an immutable value that a
+     * provider keeps until it moves, and that each request with a location filter tests again
+     */
+    private final Map<LocationKey, Geometry> geometries = new ConcurrentHashMap<>();
+
+    private final ReferenceQueue<GeoJsonObject> collected = new ReferenceQueue<>();
+
+    /**
+     * A weak key on the identity of a location: the records of GeoJSON compare their coordinates, which costs as much
+     * as the conversion that the cache spares
+     */
+    private static final class LocationKey extends WeakReference<GeoJsonObject> {
+        private final int hash;
+
+        LocationKey(GeoJsonObject location, ReferenceQueue<GeoJsonObject> queue) {
+            super(location, queue);
+            this.hash = System.identityHashCode(location);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            final GeoJsonObject location = get();
+            return location != null && obj instanceof LocationKey other && other.get() == location;
+        }
+    }
+
+    private Geometry geometryOf(GeoJsonObject location) {
+        for (Object key; (key = collected.poll()) != null;) {
+            geometries.remove(key);
+        }
+        final Geometry cached = geometries.get(new LocationKey(location, null));
+        if (cached != null) {
+            return cached;
+        }
+        final Geometry geometry = toJtsGeometry(location);
+        geometries.put(new LocationKey(location, collected), geometry);
+        return geometry;
+    }
+
+    /**
+     * Whether a DE-9IM pattern, read on the matrix of a non-empty location against a non-empty target, can only match
+     * geometries that meet, whose envelopes then intersect: a cell of the interiors and boundaries of both must not be
+     * empty, or one of the two must not meet the exterior of the other
+     */
+    private static boolean requiresIntersection(String pattern) {
+        if (pattern.length() != 9) {
+            return false;
+        }
+        for (int cell : new int[] { 0, 1, 3, 4 }) {
+            final char c = pattern.charAt(cell);
+            if (c == 'T' || c == '0' || c == '1' || c == '2') {
+                return true;
+            }
+        }
+        // The location within the target, or the target within the location
+        return (pattern.charAt(2) == 'F' && pattern.charAt(5) == 'F')
+                || (pattern.charAt(6) == 'F' && pattern.charAt(7) == 'F');
+    }
+
     @Override
     public Predicate<GeoJsonObject> toMatchPredicate(GeoJsonObject target, Double bufferRadius, List<String> DE_9IM) {
         final Geometry jtsTarget = bufferRadius == null ? toJtsGeometry(target) :
@@ -183,9 +262,21 @@ public class JtsLocationMatchFactory implements LocationMatchFactory {
                 .map(im -> getGeometryFilter(im, prepared))
                 .reduce(Predicate::or)
                 .orElse(x -> false);
+        // A location whose envelope is apart from the target cannot match a pattern that needs them to meet
+        final Envelope targetEnvelope = jtsTarget.getEnvelopeInternal();
+        final boolean meetOnly = !jtsTarget.isEmpty() && !DE_9IM.isEmpty()
+                && DE_9IM.stream().allMatch(JtsLocationMatchFactory::requiresIntersection);
+        // A geometry is within a rectangle, boundary included, when its envelope is: no relate is needed
+        final boolean withinRectangle = jtsTarget.isRectangle() && DE_9IM.equals(List.of(WITHIN));
         return nullFilter.and(l -> {
-                Geometry jts = toJtsGeometry(l);
-                return !jts.isEmpty() && geomFilter.test(jts);
+                Geometry jts = geometryOf(l);
+                if (jts.isEmpty() || (meetOnly && !targetEnvelope.intersects(jts.getEnvelopeInternal()))) {
+                    return false;
+                }
+                if (withinRectangle) {
+                    return targetEnvelope.covers(jts.getEnvelopeInternal());
+                }
+                return geomFilter.test(jts);
             });
     }
 
