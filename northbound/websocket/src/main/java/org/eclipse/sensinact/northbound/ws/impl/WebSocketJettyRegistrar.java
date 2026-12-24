@@ -74,6 +74,12 @@ public class WebSocketJettyRegistrar extends JettyWebSocketServlet implements Fi
     private static final long serialVersionUID = 1L;
 
     /**
+     * A subscription can name thousands of providers: the default limit of Jetty,
+     * 64 KiB, closes the connection of its client
+     */
+    static final int DEFAULT_MAX_INBOUND_BYTES = 1024 * 1024;
+
+    /**
      * Component configuration. The component has no modified method: any
      * configuration change restarts it and closes the open connections, so new
      * values apply to the connections made after the change.
@@ -92,6 +98,12 @@ public class WebSocketJettyRegistrar extends JettyWebSocketServlet implements Fi
          * before it is disconnected, must be positive}
          */
         long outbound_max_characters() default WebSocketEndpoint.DEFAULT_MAX_QUEUED_CHARACTERS;
+
+        /**
+         * {@return the maximum size of a message received from a client, in bytes:
+         * a larger one closes its connection, must be positive}
+         */
+        int inbound_max_bytes() default DEFAULT_MAX_INBOUND_BYTES;
     }
 
     @Reference
@@ -109,6 +121,8 @@ public class WebSocketJettyRegistrar extends JettyWebSocketServlet implements Fi
     private WebSocketCreator sessionPool;
 
     private Config config;
+
+    private int maxInboundBytes;
 
     /**
      * Flag to indicate if the servlet was initialized
@@ -134,6 +148,12 @@ public class WebSocketJettyRegistrar extends JettyWebSocketServlet implements Fi
             LOG.warn("Invalid outbound.max.characters {}, using the default {}", maxCharacters,
                     WebSocketEndpoint.DEFAULT_MAX_QUEUED_CHARACTERS);
             maxCharacters = WebSocketEndpoint.DEFAULT_MAX_QUEUED_CHARACTERS;
+        }
+        maxInboundBytes = config.inbound_max_bytes();
+        if (maxInboundBytes <= 0) {
+            LOG.warn("Invalid inbound.max.bytes {}, using the default {}", maxInboundBytes,
+                    DEFAULT_MAX_INBOUND_BYTES);
+            maxInboundBytes = DEFAULT_MAX_INBOUND_BYTES;
         }
         sessionPool = new WebSocketCreator(sessionManager, queryHandler, maxMessages, maxCharacters);
     }
@@ -188,6 +208,7 @@ public class WebSocketJettyRegistrar extends JettyWebSocketServlet implements Fi
 
     @Override
     protected void configure(final JettyWebSocketServletFactory factory) {
+        factory.setMaxTextMessageSize(maxInboundBytes);
         factory.setCreator(sessionPool);
     }
 

@@ -186,6 +186,34 @@ public class WebSocketTest {
     }
 
     /**
+     * A query above the default limit of Jetty is answered, and one above the limit
+     * of the endpoint closes the connection
+     */
+    @Test
+    void testLargeQuery() throws Exception {
+        final WSHandler handler = new WSHandler();
+        final BlockingQueue<AbstractResultDTO> results = new BlockingArrayQueue<>();
+        final CountDownLatch closed = new CountDownLatch(1);
+        final AtomicReference<Integer> closeCode = new AtomicReference<>();
+        handler.onMessage = (s, m) -> results.add(mapper.readValue(m, AbstractResultDTO.class));
+        handler.onClose = (s, c) -> {
+            closeCode.set(c);
+            closed.countDown();
+        };
+
+        try (final WSClient client = new WSClient()) {
+            final Session session = client.ws.connect(handler, wsUri).get(5, TimeUnit.SECONDS);
+            checkRefused(session, results, SubscriptionType.SNAPSHOTS, null, "x".repeat(200_000), 500);
+            assertTrue(session.isOpen());
+
+            session.getRemote().sendString("x".repeat(1_100_000));
+            assertTrue(closed.await(5, TimeUnit.SECONDS), "The connection is still open");
+            // Message too large
+            assertEquals(1009, closeCode.get());
+        }
+    }
+
+    /**
      * A refused subscription is answered with the ID of its request
      */
     @Test

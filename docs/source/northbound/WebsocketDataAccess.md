@@ -125,6 +125,7 @@ The Websocket interface is configured with the PID `sensinact.northbound.websock
 | `allow.anonymous` | `false` | Accept connections that do not provide credentials |
 | `outbound.max.messages` | `10000` | Maximum number of messages waiting to be sent to a client |
 | `outbound.max.characters` | `8388608` | Maximum number of characters waiting to be sent to a client |
+| `inbound.max.bytes` | `1048576` | Maximum size of a message received from a client, in bytes: a larger message closes its connection |
 
 Messages are sent to each client asynchronously, in order, so that a slow client never delays the delivery of events to other subscribers. A client that falls behind by more than either limit is disconnected, its subscriptions are removed and a warning is logged. A value that is not positive is ignored with a warning, and the default is used instead.
 
